@@ -45,7 +45,48 @@ async function fetchPlaceImage(query, location, type) {
   }
 }
 
-// --- 3. ENHANCED HOTEL FETCHER (with realistic pricing & amenities) ---
+// --- 3. REALISTIC HOTEL PRICING HELPER ---
+function generateRealisticHotelPrice(budget, element = {}, index = 0) {
+  const b = String(budget || '').toLowerCase();
+  const tags = element.tags || {};
+  const isGuesthouse = tags.tourism === 'guest_house' || tags.tourism === 'hostel' || tags.amenity === 'guesthouse';
+  const stars = parseInt(tags.stars || '0', 10);
+  const levels = parseInt(tags['building:levels'] || '0', 10);
+
+  // Variation seed derived from coordinates or hotel index for unique, deterministic prices
+  const latSeed = Math.abs(element.lat || index * 13.37 + 1);
+  const lonSeed = Math.abs(element.lon || index * 7.11 + 2);
+  const seed = Math.abs(Math.sin(latSeed * 1000 + lonSeed) * 1000);
+
+  if (b.includes('cheap') || b.includes('budget')) {
+    // Budget tier: ₹1,000 to ₹3,000 / night
+    const base = isGuesthouse
+      ? 1000 + (Math.round((seed % 600) / 50) * 50)
+      : 1800 + (Math.round((seed % 800) / 100) * 100);
+    const span = 400 + (Math.round((seed % 500) / 50) * 50);
+    return `₹${base.toLocaleString('en-IN')} - ₹${(base + span).toLocaleString('en-IN')}`;
+  }
+
+  if (b.includes('luxury')) {
+    // Luxury tier: ₹12,000 to ₹32,000 / night
+    const isTopTier = stars >= 5 || levels > 8;
+    const base = isTopTier
+      ? 18000 + (Math.round((seed % 9000) / 500) * 500)
+      : 12000 + (Math.round((seed % 6000) / 500) * 500);
+    const span = 4000 + (Math.round((seed % 5000) / 500) * 500);
+    return `₹${base.toLocaleString('en-IN')} - ₹${(base + span).toLocaleString('en-IN')}`;
+  }
+
+  // Standard / Moderate tier (Default): ₹3,500 to ₹7,500 / night
+  const isHigherStar = stars >= 4 || levels > 5;
+  const base = isHigherStar
+    ? 5000 + (Math.round((seed % 2000) / 100) * 100)
+    : 3500 + (Math.round((seed % 1800) / 100) * 100);
+  const span = 1200 + (Math.round((seed % 1500) / 100) * 100);
+  return `₹${base.toLocaleString('en-IN')} - ₹${(base + span).toLocaleString('en-IN')}`;
+}
+
+// --- 4. ENHANCED HOTEL FETCHER (with realistic pricing & amenities) ---
 async function fetchRealHotels(lat, lng, budget, locationName) {
   console.log("🏨 Fetching hotels...");
   try {
@@ -69,7 +110,7 @@ async function fetchRealHotels(lat, lng, budget, locationName) {
     }
     const data = await response.json();
 
-    const hotelPromises = data.elements.slice(0, 8).map(async (element) => {
+    const hotelPromises = data.elements.slice(0, 8).map(async (element, index) => {
       const hotelName = element.tags.name || `${locationName} Hotel`;
 
       // Build a realistic address
@@ -78,15 +119,8 @@ async function fetchRealHotels(lat, lng, budget, locationName) {
       if (element.tags['addr:country']) address += `, ${element.tags['addr:country']}`;
       if (!address) address = `Near ${locationName}`;
 
-      // Calculate realistic price based on budget and tags
-      let pricePerNight;
-      if (budget === 'Cheap') {
-        pricePerNight = element.tags.tourism === 'hotel' ? '₹2500-₹5000' : '₹1000-₹2500';
-      } else if (budget === 'Mid-range') {
-        pricePerNight = '₹5000-₹12000';
-      } else { // Luxury
-        pricePerNight = element.tags['building:levels'] > 10 ? '₹15000-₹40000' : '₹12000-₹25000';
-      }
+      // Calculate realistic price based on normalized budget and tags
+      const pricePerNight = generateRealisticHotelPrice(budget, element, index);
 
       // Generate rating (4.0 to 4.8, slightly random)
       const rating = (4.0 + Math.random() * 0.8).toFixed(1);
@@ -292,6 +326,16 @@ async function createSmartItinerary(places, hotels, days, location, traveler, bu
     2. USE ACTUAL NAMES ONLY. Every place name in your itinerary MUST be a real, recognizable place that a tourist would visit in ${location}. 
     3. NEVER use generic placeholders, index numbers, or labels like "Discovery", "Hub", or "Attraction" as names.
     4. Provide specific details, visit times, and costs in Indian Rupees (₹) for each real location.
+    5. DYNAMIC DAILY BUDGET ("totalExpense") CALCULATION:
+       You MUST calculate a realistic, dynamic "totalExpense" for each individual day in Indian Rupees (₹).
+       DO NOT use the same generic budget for every day. Days with expensive ticketed attractions or paid activities must have higher budgets than days with free landmarks or relaxed exploration.
+       To calculate "totalExpense" for each day:
+       - Sum up all estimated entry fees/tickets for that day's specific places.
+       - Add daily meals and local transport based on the user's selected budget tier (${budget}):
+         * Cheap: add ~₹1,500 to ₹2,500 per day for street/local food & public transit.
+         * Standard: add ~₹3,500 to ₹7,000 per day for cafe/restaurant dining & cabs.
+         * Luxury: add ~₹12,000+ per day for fine dining & private car transfers.
+       - Output the final total as a clean number or formatted string, e.g. "3,200", "5,400", "15,800".
 
     Example of desired placeName: "The Eiffel Tower", "Central Park", "Colosseum", "India Gate".
 
@@ -304,7 +348,7 @@ async function createSmartItinerary(places, hotels, days, location, traveler, bu
           "area": "Main Area",
           "suggestedHotel": "${hotels[0]?.hotelName || 'Grand Hotel'}",
           "totalTime": "8h",
-          "totalExpense": "Approx INR (₹)",
+          "totalExpense": "4,200",
           "places": [
             {
               "placeName": "Actual Real Famous Landmark",
@@ -352,48 +396,64 @@ async function createSmartItinerary(places, hotels, days, location, traveler, bu
     }
 
     // Map AI suggestions back to our full place objects and enrich with AI details
-    return aiItinerary.map(dayPlan => ({
-      day: dayPlan.day,
-      theme: dayPlan.theme,
-      area: dayPlan.area || "Mixed",
-      suggestedHotel: dayPlan.suggestedHotel || "Recommended Stay",
-      totalTime: dayPlan.totalTime || "8h",
-      totalExpense: dayPlan.totalExpense || "Varies",
-      places: dayPlan.places
-        .map((p, idx) => {
-          const original = places.find(orig => orig.placeName.toLowerCase() === p.placeName.toLowerCase());
+    return aiItinerary.map(dayPlan => {
+      // Calculate dynamic budget if AI didn't provide a valid numeric value
+      let totalExpense = dayPlan.totalExpense;
+      const parsedNum = parseInt(String(totalExpense || '').replace(/[^\d]/g, ''), 10);
+      if (!totalExpense || isNaN(parsedNum) || parsedNum <= 0 || String(totalExpense).toLowerCase().includes('approx') || String(totalExpense).toLowerCase().includes('varies')) {
+        const placesCost = (dayPlan.places || []).reduce((sum, p) => {
+          const num = parseInt(String(p.estimatedCost || '').replace(/[^\d]/g, ''), 10);
+          return sum + (isNaN(num) ? 0 : num);
+        }, 0);
+        const baseline = budget === 'Cheap' ? 2000 : budget === 'Luxury' ? 12000 : 4500;
+        totalExpense = (placesCost + baseline).toLocaleString('en-IN');
+      } else {
+        totalExpense = parsedNum.toLocaleString('en-IN');
+      }
 
-          // If we still have a placeholder despite all warnings, let's at least name it after the city
-          let finalName = p.placeName;
-          if (finalName.toLowerCase().includes('local attraction')) {
-            finalName = `${location} Landmark ${idx + 1}`;
-          }
+      return {
+        day: dayPlan.day,
+        theme: dayPlan.theme,
+        area: dayPlan.area || "Mixed",
+        suggestedHotel: dayPlan.suggestedHotel || "Recommended Stay",
+        totalTime: dayPlan.totalTime || "8h",
+        totalExpense,
+        places: dayPlan.places
+          .map((p, idx) => {
+            const original = places.find(orig => orig.placeName.toLowerCase() === p.placeName.toLowerCase());
 
-          return {
-            placeName: finalName,
-            details: original?.details || p.details || `Discover the amazing history and culture of ${finalName} in ${location}.`,
-            imageUrl: original?.imageUrl || `https://loremflickr.com/800/600/${encodeURIComponent(finalName.toLowerCase())},landmark`,
-            geoCoordinates: original?.geoCoordinates || { lat: 0, lng: 0 },
-            ticketPricing: original?.ticketPricing || p.estimatedCost || 'Free',
-            rating: original?.rating || (4.0 + Math.random() * 0.9).toFixed(1),
-            travelTime: original?.travelTime || "20-30 min",
-            bestTimeToVisit: original?.bestTimeToVisit || "Morning",
-            visitTime: p.visitTime,
-            duration: p.duration,
-            estimatedCost: p.estimatedCost,
-            nearbyTip: p.nearbyTip
-          };
-        })
-    }));
+            // If we still have a placeholder despite all warnings, let's at least name it after the city
+            let finalName = p.placeName;
+            if (finalName.toLowerCase().includes('local attraction')) {
+              finalName = `${location} Landmark ${idx + 1}`;
+            }
+
+            return {
+              placeName: finalName,
+              details: original?.details || p.details || `Discover the amazing history and culture of ${finalName} in ${location}.`,
+              imageUrl: original?.imageUrl || `https://loremflickr.com/800/600/${encodeURIComponent(finalName.toLowerCase())},landmark`,
+              geoCoordinates: original?.geoCoordinates || { lat: 0, lng: 0 },
+              ticketPricing: original?.ticketPricing || p.estimatedCost || 'Free',
+              rating: original?.rating || (4.0 + Math.random() * 0.9).toFixed(1),
+              travelTime: original?.travelTime || "20-30 min",
+              bestTimeToVisit: original?.bestTimeToVisit || "Morning",
+              visitTime: p.visitTime,
+              duration: p.duration,
+              estimatedCost: p.estimatedCost,
+              nearbyTip: p.nearbyTip
+            };
+          })
+      };
+    });
   } catch (aiError) {
     console.log("AI planning failed, using default grouping", aiError);
     // Fallback to simple distribution
-    return defaultItineraryGrouping(places, days, location);
+    return defaultItineraryGrouping(places, days, location, budget);
   }
 }
 
 // --- 7. DEFAULT ITINERARY GROUPING (Fallback) ---
-function defaultItineraryGrouping(places, days, location) {
+function defaultItineraryGrouping(places, days, location, budget = 'Standard') {
   const placesPerDay = Math.max(3, Math.ceil(places.length / days));
   const itinerary = [];
 
@@ -408,9 +468,19 @@ function defaultItineraryGrouping(places, days, location) {
       dayPlaces = [places[i % places.length]]; // Reuse a real place if necessary
     }
 
+    const placesCost = dayPlaces.reduce((sum, p) => {
+      const num = parseInt(String(p.ticketPricing || p.estimatedCost || '').replace(/[^\d]/g, ''), 10);
+      return sum + (isNaN(num) ? 0 : num);
+    }, 0);
+    const baseline = budget === 'Cheap' ? 2000 : budget === 'Luxury' ? 12000 : 4500;
+    const totalExpense = (placesCost + baseline).toLocaleString('en-IN');
+
     itinerary.push({
       day: i + 1,
       theme: `Exploring ${location} - Part ${i + 1}`,
+      area: location,
+      totalTime: '8h',
+      totalExpense,
       places: dayPlaces
     });
   }
@@ -436,38 +506,41 @@ function getFallbackData(location, days, budget) {
       {
         hotelName: `${location} Grand Hotel`,
         address: `123 Main Street, ${location}`,
-        price: getPriceForBudget(budget),
+        price: getPriceForBudget(budget, 0),
         imageUrl: hotelImage,
         geoCoordinates: { lat: 40.7128, lng: -74.0060 },
-        rating: '4.3',
+        rating: '4.5',
         description: 'Comfortable accommodation with modern amenities'
       },
       {
         hotelName: `${location} Plaza Hotel`,
         address: `456 Central Avenue, ${location}`,
-        price: getPriceForBudget(budget),
+        price: getPriceForBudget(budget, 1),
         imageUrl: hotelImage,
         geoCoordinates: { lat: 40.7589, lng: -73.9851 },
-        rating: '4.1',
+        rating: '4.3',
         description: 'Central location with excellent service'
       },
       {
         hotelName: `${location} Boutique Inn`,
         address: `789 Tourist Road, ${location}`,
-        price: getPriceForBudget(budget),
+        price: getPriceForBudget(budget, 2),
         imageUrl: hotelImage,
         geoCoordinates: { lat: 40.7489, lng: -73.9680 },
-        rating: '4.0',
+        rating: '4.2',
         description: 'Charming boutique hotel experience'
       }
     ],
-    itinerary: Array.from({ length: days }, (_, i) => ({
-      day: i + 1,
-      theme: `Day ${i + 1} Discovery`,
-      area: 'Downtown',
-      totalTime: '8h',
-      totalExpense: budget === 'Cheap' ? '40' : '100',
-      places: [
+    itinerary: Array.from({ length: days }, (_, i) => {
+      const placesCost = (i % 2 === 0) ? 2800 : 1600;
+      const baseline = budget === 'Cheap' ? 2000 : budget === 'Luxury' ? 12000 : 4500;
+      return {
+        day: i + 1,
+        theme: `Day ${i + 1} Discovery`,
+        area: 'Downtown',
+        totalTime: '8h',
+        totalExpense: (placesCost + baseline).toLocaleString('en-IN'),
+        places: [
         {
           placeName: `${location} Central Hub`,
           details: 'The beating heart of the city.',
@@ -493,15 +566,24 @@ function getFallbackData(location, days, budget) {
           travelTime: '20 min'
         }
       ]
-    })),
+    };
+  }),
     generatedAt: new Date().toISOString()
   };
 }
 
 // --- 9. PRICE HELPER ---
-function getPriceForBudget(budget) {
-  if (budget === 'Cheap') return '₹4000-₹8000 per night';
-  if (budget === 'Mid-range') return '₹8000-₹16000 per night';
-  if (budget === 'Luxury') return '₹16000-₹40000 per night';
-  return '₹8000-₹16000 per night';
+function getPriceForBudget(budget, index = 0) {
+  const b = String(budget || '').toLowerCase();
+  if (b.includes('cheap') || b.includes('budget')) {
+    const prices = ['₹1,400 - ₹2,200', '₹1,800 - ₹2,700', '₹1,100 - ₹1,800'];
+    return `${prices[index % prices.length]} per night`;
+  }
+  if (b.includes('luxury')) {
+    const prices = ['₹14,000 - ₹22,000', '₹18,000 - ₹28,000', '₹24,000 - ₹35,000'];
+    return `${prices[index % prices.length]} per night`;
+  }
+  // Standard / default
+  const prices = ['₹3,800 - ₹5,400', '₹4,600 - ₹6,800', '₹5,500 - ₹7,800'];
+  return `${prices[index % prices.length]} per night`;
 }

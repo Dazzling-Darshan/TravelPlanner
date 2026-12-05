@@ -11,6 +11,11 @@ const MessageSchema = new mongoose.Schema({
         ref: "User",
         required: true,
     },
+    recipientId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+        default: null, // null = Group Chat, ObjectId = Private 1-on-1 DM
+    },
     username: {
         type: String,
         required: true,

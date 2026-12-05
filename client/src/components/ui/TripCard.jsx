@@ -161,7 +161,7 @@ const TripCard = ({ hotel, isHotel = true, tripId, tripHotelName, isSelected = f
           <div className="flex flex-col">
             <span className="text-[10px] font-inter text-gray-500 uppercase tracking-widest">{isHotel ? 'Price' : 'Ticket'}</span>
             <span className="text-[14px] font-urbanist font-bold text-white">
-              {isHotel ? (hotel.price || '₹12000-₹25000 per night') : (hotel.ticketPricing || 'Varies')}
+              {isHotel ? (hotel.price || '₹3,800 - ₹5,500 per night') : (hotel.ticketPricing || 'Varies')}
             </span>
           </div>
           <div className="flex flex-col items-end">

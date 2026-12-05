@@ -6,6 +6,8 @@ import ItinerarySection from '../components/ItinerarySection';
 import api from "../service/api";
 import { useToast } from '../components/ui/toast';
 import { useAuth } from '../context/AuthContext';
+import PaymentModal from "../components/PaymentModal";
+import { calculateTokenAmount } from "../utils/tokenCalculator";
 
 export default function ViewTrip() {
   const { id } = useParams();
@@ -17,6 +19,7 @@ export default function ViewTrip() {
   const { user } = useAuth();
   const [bookingStatus, setBookingStatus] = useState('none');
   const [showTripDetails, setShowTripDetails] = useState(false);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [members, setMembers] = useState([]);
   const [tripOwnerId, setTripOwnerId] = useState(null);
 
@@ -133,17 +136,36 @@ export default function ViewTrip() {
     }
   }, [trip, user, checkBookingStatus]);
 
-  const handleJoinTrip = async () => {
+  const handleJoinClick = () => {
+    if (!user) {
+      toast({
+        title: "Login Required",
+        description: "Please sign in to join this adventure.",
+        variant: "destructive"
+      });
+      navigate('/login');
+      return;
+    }
+    setShowPaymentModal(true);
+  };
+
+  const processJoinPayment = async () => {
+    const tokenInfo = calculateTokenAmount(trip);
     try {
       await api.post('/bookings/join', {
         destination: trip.destination,
-        tripId: id
+        tripId: id,
+        tokenAmount: tokenInfo.amount,
+        price: tokenInfo.isOrganiserFixed
+          ? `₹${tokenInfo.fullPrice} (Token: ₹${tokenInfo.formattedAmount})`
+          : `₹${tokenInfo.formattedAmount} (Token)`
       });
       setBookingStatus('pending');
       fetchMembers();
+      setShowPaymentModal(false);
       toast({
-        title: "Request Sent",
-        description: "Your request has been sent to the Organiser.",
+        title: "Token Authorized!",
+        description: `₹${tokenInfo.formattedAmount} deposit confirmed. Request sent to organiser.`,
         className: "bg-emerald-600 text-white border-transparent"
       });
     } catch (error) {
@@ -458,15 +480,44 @@ export default function ViewTrip() {
                       </div>
                       <div>
                         <p className="text-[18px] font-urbanist font-bold text-white">Join Adventure</p>
-                        <p className="text-[12px] font-inter text-gray-400">Express interest and join the crew!</p>
+                        <p className="text-[12px] font-inter text-gray-400">Lock your seat with a commitment token</p>
                       </div>
                     </div>
-                    <button
-                      onClick={handleJoinTrip}
-                      className="w-full h-12 bg-white hover:bg-gray-200 text-black flex items-center justify-center rounded-lg font-inter font-bold transition-colors"
-                    >
-                      Join Trip
-                    </button>
+
+                    {/* Token Breakdown Box */}
+                    {(() => {
+                      const tokenInfo = calculateTokenAmount(trip);
+                      return (
+                        <div className="space-y-4">
+                          <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-2">
+                            <div className="flex justify-between items-center text-xs">
+                              <span className="text-gray-400 font-inter">Required Token:</span>
+                              <span className="font-urbanist font-bold text-emerald-400 text-sm">₹{tokenInfo.formattedAmount}</span>
+                            </div>
+                            <div className="flex justify-between items-center text-[11px] text-gray-500">
+                              <span>Deposit Type:</span>
+                              <span className="text-gray-300 font-medium">{tokenInfo.label}</span>
+                            </div>
+                            {tokenInfo.isOrganiserFixed && (
+                              <div className="flex justify-between items-center text-[11px] text-gray-500">
+                                <span>Package Total:</span>
+                                <span className="text-gray-300 font-medium">₹{tokenInfo.fullPrice}</span>
+                              </div>
+                            )}
+                            <p className="text-[10px] text-gray-500 font-inter pt-1 border-t border-white/5">
+                              {tokenInfo.detail}. Refundable if organiser declines.
+                            </p>
+                          </div>
+
+                          <button
+                            onClick={handleJoinClick}
+                            className="w-full h-12 bg-white hover:bg-gray-200 text-black flex items-center justify-center rounded-lg font-inter font-bold transition-colors cursor-pointer active:scale-95 shadow-lg"
+                          >
+                            Reserve Seat • Pay ₹{tokenInfo.formattedAmount}
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </div>
@@ -524,7 +575,7 @@ export default function ViewTrip() {
               </p>
             </div>
 
-            <ItinerarySection itinerary={trip.itinerary} tripHotelName={trip.hotels?.[0]?.hotelName} />
+            <ItinerarySection itinerary={trip.itinerary} tripHotelName={trip.hotels?.[0]?.hotelName} budget={trip.budget} />
           </section>
 
           {/* Summary & Final Actions */}
@@ -672,6 +723,19 @@ export default function ViewTrip() {
                 </div>
               </div>
             </div>
+          )}
+
+          {/* Token Reservation Payment Modal */}
+          {trip && (
+            <PaymentModal
+              isOpen={showPaymentModal}
+              onClose={() => setShowPaymentModal(false)}
+              onSuccess={processJoinPayment}
+              amount={calculateTokenAmount(trip).amount}
+              itemName={trip.destination}
+              tokenDetails={calculateTokenAmount(trip)}
+              fullPrice={calculateTokenAmount(trip).isOrganiserFixed ? calculateTokenAmount(trip).fullPrice : null}
+            />
           )}
         </div>
       </div>

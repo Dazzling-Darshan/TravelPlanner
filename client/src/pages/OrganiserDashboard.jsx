@@ -4,11 +4,13 @@ import {
     LayoutDashboard, Users, Map, MessageSquare,
     CheckCircle, XCircle, Clock, ChevronRight,
     Search, Filter, ExternalLink, Shield,
-    Edit, Trash2, Save, UserX, Globe, Plus, Zap, ArrowUpRight, BarChart3, Activity, Bell
+    Edit, Trash2, Save, UserX, Globe, Plus, Zap, ArrowUpRight, BarChart3, Activity, Bell,
+    MapPin, Calendar, Compass, Sliders
 } from 'lucide-react';
 import api from '../service/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/ui/toast';
+import { getTripThumbnail, handleThumbnailError } from '../utils/tripImage';
 
 const OrganiserDashboard = () => {
     const { user } = useAuth();
@@ -21,6 +23,7 @@ const OrganiserDashboard = () => {
 
     // Management State
     const [editingTrip, setEditingTrip] = useState(null);
+    const [modalTab, setModalTab] = useState('params'); // 'params' | 'itinerary'
     const [editForm, setEditForm] = useState({
         destination: '',
         budget: '',
@@ -32,7 +35,8 @@ const OrganiserDashboard = () => {
         isBooked: false,
         isPublic: true,
         startDate: '',
-        endDate: ''
+        endDate: '',
+        itinerary: []
     });
 
     const fetchOrganiserData = useCallback(async () => {
@@ -88,10 +92,59 @@ const OrganiserDashboard = () => {
 
     const openEditModal = (trip) => {
         setEditingTrip(trip);
+        setModalTab('params');
+
+        let initialItinerary = [];
+        const rawItinerary = trip.tripData?.itinerary;
+
+        if (Array.isArray(rawItinerary)) {
+            initialItinerary = rawItinerary.map((day, idx) => ({
+                day: day.day || idx + 1,
+                theme: day.theme || '',
+                area: day.area || '',
+                bestTimeToVisit: day.bestTimeToVisit || '',
+                places: (day.places || day.activities || day.plan || []).map(p => ({
+                    placeName: p.placeName || p.name || '',
+                    details: p.details || p.description || '',
+                    visitTime: p.visitTime || p.time || '',
+                    duration: p.duration || '2h',
+                    ticketPricing: p.ticketPricing || p.estimatedCost || 'Free'
+                }))
+            }));
+        } else if (rawItinerary && typeof rawItinerary === 'object') {
+            initialItinerary = Object.entries(rawItinerary)
+                .sort((a, b) => parseInt(a[0].replace(/\D/g, '')) - parseInt(b[0].replace(/\D/g, '')))
+                .map(([dayKey, details], idx) => ({
+                    day: parseInt(dayKey.replace(/\D/g, '')) || idx + 1,
+                    theme: details.theme || '',
+                    area: details.area || '',
+                    bestTimeToVisit: details.bestTimeToVisit || '',
+                    places: (details.places || details.activities || details.plan || []).map(p => ({
+                        placeName: p.placeName || p.name || '',
+                        details: p.details || p.description || '',
+                        visitTime: p.visitTime || p.time || '',
+                        duration: p.duration || '2h',
+                        ticketPricing: p.ticketPricing || p.estimatedCost || 'Free'
+                    }))
+                }));
+        }
+
+        if (initialItinerary.length === 0) {
+            initialItinerary = [
+                {
+                    day: 1,
+                    theme: 'Day 1 Exploration',
+                    area: trip.destination || '',
+                    bestTimeToVisit: 'Morning',
+                    places: []
+                }
+            ];
+        }
+
         setEditForm({
-            destination: trip.destination,
-            budget: trip.budget,
-            duration: trip.duration,
+            destination: trip.destination || '',
+            budget: trip.budget || 'Standard',
+            duration: trip.duration || initialItinerary.length || 1,
             capacity: trip.capacity || 10,
             price: trip.price || 0,
             terms: trip.terms || "",
@@ -99,7 +152,98 @@ const OrganiserDashboard = () => {
             isBooked: trip.isBooked || false,
             isPublic: trip.isPublic !== undefined ? trip.isPublic : true,
             startDate: trip.startDate ? new Date(trip.startDate).toISOString().split('T')[0] : '',
-            endDate: trip.endDate ? new Date(trip.endDate).toISOString().split('T')[0] : ''
+            endDate: trip.endDate ? new Date(trip.endDate).toISOString().split('T')[0] : '',
+            itinerary: initialItinerary
+        });
+    };
+
+    const handleAddDay = () => {
+        setEditForm(prev => {
+            const nextDayNum = (prev.itinerary || []).length + 1;
+            return {
+                ...prev,
+                duration: Math.max(Number(prev.duration || 0), nextDayNum),
+                itinerary: [
+                    ...(prev.itinerary || []),
+                    {
+                        day: nextDayNum,
+                        theme: `Day ${nextDayNum} Highlights`,
+                        area: prev.destination || '',
+                        bestTimeToVisit: 'Morning to Evening',
+                        places: []
+                    }
+                ]
+            };
+        });
+    };
+
+    const handleRemoveDay = (dayIndex) => {
+        setEditForm(prev => {
+            const updated = (prev.itinerary || [])
+                .filter((_, idx) => idx !== dayIndex)
+                .map((day, idx) => ({ ...day, day: idx + 1 }));
+            return {
+                ...prev,
+                duration: updated.length || 1,
+                itinerary: updated
+            };
+        });
+    };
+
+    const handleDayChange = (dayIndex, field, value) => {
+        setEditForm(prev => {
+            const updated = [...(prev.itinerary || [])];
+            updated[dayIndex] = { ...updated[dayIndex], [field]: value };
+            return { ...prev, itinerary: updated };
+        });
+    };
+
+    const handleAddStop = (dayIndex) => {
+        setEditForm(prev => {
+            const updated = [...(prev.itinerary || [])];
+            const currentPlaces = updated[dayIndex]?.places || [];
+            updated[dayIndex] = {
+                ...updated[dayIndex],
+                places: [
+                    ...currentPlaces,
+                    {
+                        placeName: '',
+                        details: '',
+                        visitTime: '10:00 AM',
+                        duration: '2h',
+                        ticketPricing: 'Free'
+                    }
+                ]
+            };
+            return { ...prev, itinerary: updated };
+        });
+    };
+
+    const handleRemoveStop = (dayIndex, stopIndex) => {
+        setEditForm(prev => {
+            const updated = [...(prev.itinerary || [])];
+            const currentPlaces = updated[dayIndex]?.places || [];
+            updated[dayIndex] = {
+                ...updated[dayIndex],
+                places: currentPlaces.filter((_, idx) => idx !== stopIndex)
+            };
+            return { ...prev, itinerary: updated };
+        });
+    };
+
+    const handleStopChange = (dayIndex, stopIndex, field, value) => {
+        setEditForm(prev => {
+            const updated = [...(prev.itinerary || [])];
+            const updatedPlaces = [...(updated[dayIndex]?.places || [])];
+            updatedPlaces[stopIndex] = {
+                ...updatedPlaces[stopIndex],
+                [field]: value
+            };
+            updated[dayIndex] = {
+                ...updated[dayIndex],
+                places: updatedPlaces
+            };
+            return { ...prev, itinerary: updated };
         });
     };
 
@@ -107,11 +251,11 @@ const OrganiserDashboard = () => {
         e.preventDefault();
         try {
             await api.put(`/trips/${editingTrip._id}`, editForm);
-            toast({ title: "Synchronized", description: "Trip parameters updated successfully" });
+            toast({ title: "Synchronized", description: "Trip configuration & itinerary updated successfully" });
             setEditingTrip(null);
             fetchOrganiserData();
-        } catch {
-            toast({ title: "Error", description: "Failed to update trip", variant: "destructive" });
+        } catch (err) {
+            toast({ title: "Error", description: err.response?.data?.message || "Failed to update trip", variant: "destructive" });
         }
     };
 
@@ -260,6 +404,9 @@ const OrganiserDashboard = () => {
                                                     <div>
                                                         <h4 className="text-[13px] font-bold text-white">{req.userId?.username}</h4>
                                                         <p className="text-[9px] font-black text-gray-600 uppercase tracking-widest mt-0.5">TARGET: {req.tripId?.destination}</p>
+                                                        <p className="text-[9px] font-black text-emerald-400 uppercase tracking-widest mt-0.5">
+                                                            TOKEN DEPOSIT: ₹{req.tokenAmount ? req.tokenAmount.toLocaleString('en-IN') : '2,000'} (PAID)
+                                                        </p>
                                                     </div>
                                                 </div>
                                                 <div className="flex items-center gap-3">
@@ -314,12 +461,14 @@ const OrganiserDashboard = () => {
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 animate-in fade-in duration-700">
                             {trips.length > 0 ? trips.map((trip) => (
                                 <div key={trip._id} className="bg-white/[0.02] border border-white/5 rounded-sm overflow-hidden group hover:border-white/20 transition-all">
-                                    <div className="h-40 relative">
+                                    <div className="h-40 relative bg-black/50 overflow-hidden">
                                         <img
-                                            src={trip.tripData?.hotels?.[0]?.imageUrl || 'https://images.unsplash.com/photo-1469474968028-56623f02e42e?w=800'}
+                                            src={getTripThumbnail(trip)}
                                             alt={trip.destination}
-                                            className="w-full h-full object-cover grayscale opacity-40 group-hover:grayscale-0 group-hover:opacity-100 transition-all duration-700"
+                                            className="w-full h-full object-cover opacity-80 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700"
+                                            onError={(e) => handleThumbnailError(e, trip)}
                                         />
+                                        <div className="absolute inset-0 bg-gradient-to-t from-[#0a0a0a]/80 via-transparent to-transparent pointer-events-none" />
                                         <div className="absolute top-4 left-4 px-3 py-1 bg-black/50 backdrop-blur-md rounded-sm text-[8px] font-black uppercase tracking-widest text-white border border-white/10">
                                             {trip.duration} DAYS
                                         </div>
@@ -385,7 +534,12 @@ const OrganiserDashboard = () => {
                                                         <div className="text-[12px] font-bold">{req.userId?.username}</div>
                                                     </div>
                                                 </td>
-                                                <td className="px-8 py-6 text-[11px] font-black uppercase tracking-wider">{req.tripId?.destination}</td>
+                                                <td className="px-8 py-6">
+                                                    <div className="text-[11px] font-black uppercase tracking-wider">{req.tripId?.destination}</div>
+                                                    <div className="text-[9px] font-black text-emerald-400 uppercase tracking-widest mt-1">
+                                                        Token: ₹{req.tokenAmount ? req.tokenAmount.toLocaleString('en-IN') : '2,000'} (Paid)
+                                                    </div>
+                                                </td>
                                                 <td className="px-8 py-6 text-[9px] font-black uppercase tracking-widest">
                                                     <span className={req.status === 'approved' ? 'text-emerald-500' : 'text-amber-500'}>{req.status}</span>
                                                 </td>
@@ -429,31 +583,353 @@ const OrganiserDashboard = () => {
                 </div>
             </main >
 
-            {/* Modal Override Styling to match home page buttons */}
+            {/* Tabbed Modal: General Parameters & Itinerary Management */}
             {
                 editingTrip && (
-                    <div className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/80 backdrop-blur-md animate-in fade-in duration-300">
-                        <div className="bg-[#0a0a0a] w-full max-w-xl border border-white/10 p-10 space-y-10 rounded-sm">
-                            <header className="flex justify-between items-center pb-6 border-b border-white/5">
-                                <h3 className="text-[12px] font-black text-white uppercase tracking-[0.4em]">SYSTEM CONFIG OVERRIDE</h3>
-                                <button onClick={() => setEditingTrip(null)}><XCircle className="w-6 h-6 text-gray-700 hover:text-white transition-colors" /></button>
+                    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md animate-in fade-in duration-300">
+                        <div className="bg-[#0a0a0a] w-full max-w-4xl max-h-[90vh] border border-white/10 rounded-sm flex flex-col shadow-2xl overflow-hidden">
+                            
+                            {/* Modal Header */}
+                            <header className="flex justify-between items-center px-6 py-4 border-b border-white/10 bg-white/[0.02] shrink-0">
+                                <div>
+                                    <h3 className="text-[12px] font-black text-white uppercase tracking-[0.3em] flex items-center gap-2">
+                                        <Shield className="w-4 h-4 text-white" />
+                                        TRIP CONTROL & ITINERARY CONFIG
+                                    </h3>
+                                    <p className="text-[10px] text-gray-500 font-bold uppercase tracking-widest mt-0.5">
+                                        {editForm.destination || 'Managed Operation'} • {editForm.itinerary?.length || 0} Days Configured
+                                    </p>
+                                </div>
+                                <button 
+                                    onClick={() => setEditingTrip(null)}
+                                    className="text-gray-500 hover:text-white transition-colors"
+                                    type="button"
+                                >
+                                    <XCircle className="w-6 h-6" />
+                                </button>
                             </header>
-                            <form onSubmit={handleUpdateTrip} className="space-y-8">
-                                <div className="grid grid-cols-2 gap-6">
-                                    <div className="space-y-2">
-                                        <label className="text-[9px] font-black text-gray-600 uppercase tracking-widest">Destination ID</label>
-                                        <input value={editForm.destination} onChange={(e) => setEditForm({ ...editForm, destination: e.target.value })} className="w-full h-12 bg-white/5 border border-white/10 rounded-sm px-4 text-xs font-bold outline-none focus:border-white/30" />
-                                    </div>
-                                    <div className="space-y-2">
-                                        <label className="text-[9px] font-black text-gray-600 uppercase tracking-widest">Price Unit (₹)</label>
-                                        <input type="number" value={editForm.price} onChange={(e) => setEditForm({ ...editForm, price: e.target.value })} className="w-full h-12 bg-white/5 border border-white/10 rounded-sm px-4 text-xs font-bold outline-none focus:border-white/30" />
-                                    </div>
+
+                            {/* Navigation Tabs */}
+                            <div className="flex border-b border-white/10 bg-black/40 px-6 shrink-0 gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setModalTab('params')}
+                                    className={`py-3 px-4 text-[10px] font-black uppercase tracking-widest border-b-2 transition-all flex items-center gap-2 ${
+                                        modalTab === 'params'
+                                            ? 'border-white text-white bg-white/5'
+                                            : 'border-transparent text-gray-500 hover:text-gray-300'
+                                    }`}
+                                >
+                                    <Sliders className="w-3.5 h-3.5" />
+                                    General Parameters
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setModalTab('itinerary')}
+                                    className={`py-3 px-4 text-[10px] font-black uppercase tracking-widest border-b-2 transition-all flex items-center gap-2 ${
+                                        modalTab === 'itinerary'
+                                            ? 'border-white text-white bg-white/5'
+                                            : 'border-transparent text-gray-500 hover:text-gray-300'
+                                    }`}
+                                >
+                                    <MapPin className="w-3.5 h-3.5" />
+                                    Itinerary Timeline ({editForm.itinerary?.length || 0} Days)
+                                </button>
+                            </div>
+
+                            {/* Form Body - Scrollable */}
+                            <form onSubmit={handleUpdateTrip} className="flex flex-col flex-1 overflow-hidden">
+                                <div className="p-6 md:p-8 overflow-y-auto flex-1 space-y-6">
+                                    {modalTab === 'params' && (
+                                        <div className="space-y-6 animate-in fade-in duration-200">
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                                                <div className="space-y-2">
+                                                    <label className="text-[9px] font-black text-gray-500 uppercase tracking-widest">Destination ID / Title</label>
+                                                    <input
+                                                        value={editForm.destination}
+                                                        onChange={(e) => setEditForm({ ...editForm, destination: e.target.value })}
+                                                        className="w-full h-11 bg-white/5 border border-white/10 rounded-sm px-4 text-xs font-bold text-white outline-none focus:border-white/30"
+                                                        placeholder="e.g. Manali, Himachal Pradesh"
+                                                    />
+                                                </div>
+                                                <div className="space-y-2">
+                                                    <label className="text-[9px] font-black text-gray-500 uppercase tracking-widest">Full Trip Price (₹)</label>
+                                                    <input
+                                                        type="number"
+                                                        value={editForm.price}
+                                                        onChange={(e) => setEditForm({ ...editForm, price: e.target.value })}
+                                                        className="w-full h-11 bg-white/5 border border-white/10 rounded-sm px-4 text-xs font-bold text-white outline-none focus:border-white/30"
+                                                        placeholder="e.g. 15000"
+                                                    />
+                                                </div>
+                                                <div className="space-y-2">
+                                                    <label className="text-[9px] font-black text-gray-500 uppercase tracking-widest">Duration (Days)</label>
+                                                    <input
+                                                        type="number"
+                                                        value={editForm.duration}
+                                                        onChange={(e) => setEditForm({ ...editForm, duration: e.target.value })}
+                                                        className="w-full h-11 bg-white/5 border border-white/10 rounded-sm px-4 text-xs font-bold text-white outline-none focus:border-white/30"
+                                                        placeholder="3"
+                                                    />
+                                                </div>
+                                                <div className="space-y-2">
+                                                    <label className="text-[9px] font-black text-gray-500 uppercase tracking-widest">Max Capacity (Members)</label>
+                                                    <input
+                                                        type="number"
+                                                        value={editForm.capacity}
+                                                        onChange={(e) => setEditForm({ ...editForm, capacity: e.target.value })}
+                                                        className="w-full h-11 bg-white/5 border border-white/10 rounded-sm px-4 text-xs font-bold text-white outline-none focus:border-white/30"
+                                                        placeholder="10"
+                                                    />
+                                                </div>
+                                                <div className="space-y-2">
+                                                    <label className="text-[9px] font-black text-gray-500 uppercase tracking-widest">Budget Tier (For Tiered Token Rule)</label>
+                                                    <select
+                                                        value={editForm.budget}
+                                                        onChange={(e) => setEditForm({ ...editForm, budget: e.target.value })}
+                                                        className="w-full h-11 bg-[#111] border border-white/10 rounded-sm px-4 text-xs font-bold text-white outline-none focus:border-white/30"
+                                                    >
+                                                        <option value="Cheap">Cheap (₹1,000 Token Rule)</option>
+                                                        <option value="Standard">Standard (₹2,000 Token Rule)</option>
+                                                        <option value="Luxury">Luxury (₹5,000 Token Rule)</option>
+                                                    </select>
+                                                </div>
+                                                <div className="space-y-2">
+                                                    <label className="text-[9px] font-black text-gray-500 uppercase tracking-widest">Start Date</label>
+                                                    <input
+                                                        type="date"
+                                                        value={editForm.startDate}
+                                                        onChange={(e) => setEditForm({ ...editForm, startDate: e.target.value })}
+                                                        className="w-full h-11 bg-white/5 border border-white/10 rounded-sm px-4 text-xs font-bold text-white outline-none focus:border-white/30"
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            <div className="space-y-2">
+                                                <label className="text-[9px] font-black text-gray-500 uppercase tracking-widest">Terms & Safety Guidelines</label>
+                                                <textarea
+                                                    rows={2}
+                                                    value={editForm.terms}
+                                                    onChange={(e) => setEditForm({ ...editForm, terms: e.target.value })}
+                                                    className="w-full bg-white/5 border border-white/10 rounded-sm p-3.5 text-xs font-medium text-white outline-none focus:border-white/30 resize-none"
+                                                    placeholder="Trip safety guidelines and expectations..."
+                                                />
+                                            </div>
+
+                                            <div className="space-y-2">
+                                                <label className="text-[9px] font-black text-gray-500 uppercase tracking-widest">Package Inclusions & Notes</label>
+                                                <textarea
+                                                    rows={2}
+                                                    value={editForm.packageNotes}
+                                                    onChange={(e) => setEditForm({ ...editForm, packageNotes: e.target.value })}
+                                                    className="w-full bg-white/5 border border-white/10 rounded-sm p-3.5 text-xs font-medium text-white outline-none focus:border-white/30 resize-none"
+                                                    placeholder="Included meals, transport, gear..."
+                                                />
+                                            </div>
+
+                                            <div className="p-4 bg-white/[0.02] border border-white/5 flex items-center gap-4 rounded-sm">
+                                                <input
+                                                    type="checkbox"
+                                                    id="ebooked"
+                                                    checked={editForm.isBooked}
+                                                    onChange={(e) => setEditForm({ ...editForm, isBooked: e.target.checked })}
+                                                    className="w-4 h-4 accent-white shrink-0 cursor-pointer"
+                                                />
+                                                <label htmlFor="ebooked" className="text-[10px] font-black text-white uppercase tracking-widest cursor-pointer">
+                                                    Mark Operation as Finalized / Sold Out
+                                                </label>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {modalTab === 'itinerary' && (
+                                        <div className="space-y-6 animate-in fade-in duration-200">
+                                            <div className="flex items-center justify-between pb-4 border-b border-white/10">
+                                                <div>
+                                                    <h4 className="text-[11px] font-black text-white uppercase tracking-[0.2em]">DAY-BY-DAY TIMELINE</h4>
+                                                    <p className="text-[9px] text-gray-500 font-bold uppercase tracking-wider mt-0.5">Configure daily themes, sightseeing stops, visiting hours, and costs</p>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={handleAddDay}
+                                                    className="flex items-center gap-2 px-3.5 py-2 bg-white text-black text-[9px] font-black uppercase tracking-widest hover:bg-gray-200 transition-all rounded-sm active:scale-95"
+                                                >
+                                                    <Plus className="w-3.5 h-3.5" />
+                                                    Add Day
+                                                </button>
+                                            </div>
+
+                                            {(!editForm.itinerary || editForm.itinerary.length === 0) ? (
+                                                <div className="py-16 text-center border border-dashed border-white/10 rounded-sm">
+                                                    <Compass className="w-8 h-8 text-gray-600 mx-auto mb-3" />
+                                                    <p className="text-[11px] font-black uppercase tracking-widest text-gray-400">No Days in Itinerary</p>
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleAddDay}
+                                                        className="mt-4 px-4 py-2 bg-white/10 hover:bg-white text-white hover:text-black text-[9px] font-black uppercase tracking-widest rounded-sm transition-all"
+                                                    >
+                                                        + Initialize Day 1
+                                                    </button>
+                                                </div>
+                                            ) : (
+                                                <div className="space-y-6">
+                                                    {editForm.itinerary.map((dayPlan, dayIdx) => (
+                                                        <div key={dayIdx} className="bg-white/[0.02] border border-white/10 rounded-sm p-5 space-y-4">
+                                                            {/* Day Header Row */}
+                                                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/5">
+                                                                <div className="flex items-center gap-3">
+                                                                    <span className="w-8 h-8 bg-white/10 border border-white/20 text-white flex items-center justify-center text-xs font-black rounded-sm shrink-0">
+                                                                        D{dayPlan.day || dayIdx + 1}
+                                                                    </span>
+                                                                    <span className="text-[10px] font-black uppercase tracking-widest text-white">
+                                                                        Day {dayPlan.day || dayIdx + 1}
+                                                                    </span>
+                                                                </div>
+
+                                                                <div className="flex items-center gap-2">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleAddStop(dayIdx)}
+                                                                        className="flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white hover:text-black text-white text-[9px] font-black uppercase tracking-widest rounded-sm transition-all"
+                                                                    >
+                                                                        <Plus className="w-3 h-3" />
+                                                                        Add Stop
+                                                                    </button>
+                                                                    {editForm.itinerary.length > 1 && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => handleRemoveDay(dayIdx)}
+                                                                            className="p-1.5 text-gray-500 hover:text-red-400 hover:bg-red-500/10 rounded-sm transition-all"
+                                                                            title="Delete Day"
+                                                                        >
+                                                                            <Trash2 className="w-4 h-4" />
+                                                                        </button>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+
+                                                            {/* Day Metadata (Theme & Area) */}
+                                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                                                <div>
+                                                                    <label className="text-[8px] font-black uppercase tracking-widest text-gray-500 block mb-1">Theme / Focus</label>
+                                                                    <input
+                                                                        value={dayPlan.theme || ''}
+                                                                        onChange={(e) => handleDayChange(dayIdx, 'theme', e.target.value)}
+                                                                        placeholder="e.g. Heritage & Cultural Highlights"
+                                                                        className="w-full h-9 bg-black/40 border border-white/10 rounded-sm px-3 text-xs font-medium text-white outline-none focus:border-white/30"
+                                                                    />
+                                                                </div>
+                                                                <div>
+                                                                    <label className="text-[8px] font-black uppercase tracking-widest text-gray-500 block mb-1">Target Area / Sector</label>
+                                                                    <input
+                                                                        value={dayPlan.area || ''}
+                                                                        onChange={(e) => handleDayChange(dayIdx, 'area', e.target.value)}
+                                                                        placeholder="e.g. Old Town / Mountain Pass"
+                                                                        className="w-full h-9 bg-black/40 border border-white/10 rounded-sm px-3 text-xs font-medium text-white outline-none focus:border-white/30"
+                                                                    />
+                                                                </div>
+                                                            </div>
+
+                                                            {/* Stops / Places */}
+                                                            <div className="space-y-3 pt-2">
+                                                                <div className="flex items-center justify-between">
+                                                                    <span className="text-[8px] font-black uppercase tracking-widest text-gray-400">
+                                                                        Planned Stops ({dayPlan.places?.length || 0})
+                                                                    </span>
+                                                                </div>
+
+                                                                {(!dayPlan.places || dayPlan.places.length === 0) ? (
+                                                                    <div className="py-6 text-center border border-dashed border-white/5 rounded-sm bg-black/20">
+                                                                        <p className="text-[9px] font-bold uppercase tracking-widest text-gray-600">No stops configured for this day</p>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => handleAddStop(dayIdx)}
+                                                                            className="mt-2 text-[9px] font-black text-gray-400 hover:text-white uppercase tracking-wider inline-flex items-center gap-1"
+                                                                        >
+                                                                            <Plus className="w-3 h-3" /> Add First Stop
+                                                                        </button>
+                                                                    </div>
+                                                                ) : (
+                                                                    dayPlan.places.map((place, stopIdx) => (
+                                                                        <div key={stopIdx} className="bg-black/40 border border-white/5 rounded-sm p-3.5 space-y-2.5 hover:border-white/15 transition-all">
+                                                                            <div className="flex items-center justify-between gap-2">
+                                                                                <span className="text-[9px] font-black text-gray-500 uppercase tracking-widest">
+                                                                                    Stop #{stopIdx + 1}
+                                                                                </span>
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => handleRemoveStop(dayIdx, stopIdx)}
+                                                                                    className="text-gray-600 hover:text-red-400 transition-colors p-1"
+                                                                                    title="Remove Stop"
+                                                                                >
+                                                                                    <Trash2 className="w-3.5 h-3.5" />
+                                                                                </button>
+                                                                            </div>
+
+                                                                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                                                                                <div className="sm:col-span-2">
+                                                                                    <input
+                                                                                        value={place.placeName || ''}
+                                                                                        onChange={(e) => handleStopChange(dayIdx, stopIdx, 'placeName', e.target.value)}
+                                                                                        placeholder="Stop / Landmark Name"
+                                                                                        className="w-full h-8 bg-white/5 border border-white/10 rounded-sm px-2.5 text-xs font-bold text-white outline-none focus:border-white/30"
+                                                                                    />
+                                                                                </div>
+                                                                                <div>
+                                                                                    <input
+                                                                                        value={place.visitTime || ''}
+                                                                                        onChange={(e) => handleStopChange(dayIdx, stopIdx, 'visitTime', e.target.value)}
+                                                                                        placeholder="Time (e.g. 09:30 AM)"
+                                                                                        className="w-full h-8 bg-white/5 border border-white/10 rounded-sm px-2.5 text-[11px] font-medium text-white outline-none focus:border-white/30"
+                                                                                    />
+                                                                                </div>
+                                                                                <div>
+                                                                                    <input
+                                                                                        value={place.ticketPricing || ''}
+                                                                                        onChange={(e) => handleStopChange(dayIdx, stopIdx, 'ticketPricing', e.target.value)}
+                                                                                        placeholder="Cost (e.g. ₹200 or Free)"
+                                                                                        className="w-full h-8 bg-white/5 border border-white/10 rounded-sm px-2.5 text-[11px] font-medium text-white outline-none focus:border-white/30"
+                                                                                    />
+                                                                                </div>
+                                                                            </div>
+
+                                                                            <div>
+                                                                                <input
+                                                                                    value={place.details || ''}
+                                                                                    onChange={(e) => handleStopChange(dayIdx, stopIdx, 'details', e.target.value)}
+                                                                                    placeholder="Short description or activity details..."
+                                                                                    className="w-full h-8 bg-white/5 border border-white/10 rounded-sm px-2.5 text-[11px] text-gray-300 outline-none focus:border-white/30 font-medium"
+                                                                                />
+                                                                            </div>
+                                                                        </div>
+                                                                    ))
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
-                                <div className="p-6 bg-white/[0.03] border border-white/5 flex items-center gap-4">
-                                    <input type="checkbox" id="ebooked" checked={editForm.isBooked} onChange={(e) => setEditForm({ ...editForm, isBooked: e.target.checked })} className="w-5 h-5 accent-white shrink-0" />
-                                    <label htmlFor="ebooked" className="text-[10px] font-black text-white uppercase tracking-widest">Finalize Operation Protocol</label>
-                                </div>
-                                <button type="submit" className="w-full h-14 bg-white text-black text-[12px] font-black uppercase tracking-widest hover:bg-gray-200 transition-all rounded-sm">Deploy Config Changes</button>
+
+                                {/* Modal Footer */}
+                                <footer className="px-6 py-4 border-t border-white/10 bg-white/[0.02] flex items-center justify-between shrink-0 gap-4">
+                                    <button
+                                        type="button"
+                                        onClick={() => setEditingTrip(null)}
+                                        className="px-5 h-11 border border-white/10 text-gray-400 hover:text-white text-[10px] font-black uppercase tracking-widest rounded-sm transition-all"
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        className="px-6 h-11 bg-white text-black text-[10px] font-black uppercase tracking-widest hover:bg-gray-200 transition-all rounded-sm flex items-center gap-2 active:scale-95"
+                                    >
+                                        <Save className="w-3.5 h-3.5" />
+                                        Save Changes & Itinerary
+                                    </button>
+                                </footer>
                             </form>
                         </div>
                     </div>

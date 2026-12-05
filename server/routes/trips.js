@@ -137,6 +137,18 @@ router.put("/:id", verifyToken, async (req, res) => {
         if (startDate) trip.startDate = startDate;
         if (endDate) trip.endDate = endDate;
 
+        // Update itinerary / tripData
+        if (tripData) {
+            trip.tripData = tripData;
+            trip.markModified('tripData');
+        } else if (itinerary) {
+            trip.tripData = {
+                ...(trip.tripData || {}),
+                itinerary: itinerary
+            };
+            trip.markModified('tripData');
+        }
+
         const updatedTrip = await trip.save();
         res.json(updatedTrip);
     } catch (err) {

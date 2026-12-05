@@ -1,7 +1,58 @@
 import React, { useState } from 'react';
 import { Clock, ChevronRight, ChevronDown, Compass, Navigation } from 'lucide-react';
 
-const ItinerarySection = ({ itinerary, tripHotelName }) => {
+// Helper to parse numeric cost from strings like "₹500", "₹100-₹500", "Free"
+const parseCost = (costStr) => {
+  if (!costStr) return 0;
+  if (typeof costStr === 'number') return costStr;
+  const str = String(costStr).trim().toLowerCase();
+  if (str === 'free' || str === '0') return 0;
+  if (str.includes('-')) {
+    const parts = str.split('-').map(s => parseInt(s.replace(/[^\d]/g, ''), 10)).filter(n => !isNaN(n));
+    if (parts.length > 0) {
+      return Math.round(parts.reduce((a, b) => a + b, 0) / parts.length);
+    }
+  }
+  const match = str.replace(/[^\d]/g, '');
+  return match ? parseInt(match, 10) : 0;
+};
+
+// Calculate realistic daily budget with dynamic fallback
+const calculateDayBudget = (dayPlan, budgetTier) => {
+  // 1. If AI returned a valid totalExpense
+  if (dayPlan?.totalExpense) {
+    const raw = String(dayPlan.totalExpense).trim();
+    const cleaned = raw.replace(/^[~₹\s]+/, '').trim();
+    const num = parseInt(cleaned.replace(/[^\d]/g, ''), 10);
+    if (!isNaN(num) && num > 0 && !cleaned.toLowerCase().includes('varies') && !cleaned.toLowerCase().includes('approx')) {
+      return num.toLocaleString('en-IN');
+    }
+  }
+
+  // 2. Dynamic fallback calculation: sum of place tickets + daily meals & transport baseline
+  const placesCost = (dayPlan?.places || []).reduce((sum, place) => {
+    return sum + parseCost(place.estimatedCost || place.ticketPricing);
+  }, 0);
+
+  // Baseline for meals and transport based on budget tier:
+  // Cheap: ~₹1,500 - ₹2,500 (average ₹2,000)
+  // Standard: ~₹3,500 - ₹7,000 (average ₹4,500)
+  // Luxury: ~₹12,000+ (average ₹12,000)
+  let dailyBase = 4500;
+  const tier = String(budgetTier || '').toLowerCase();
+  if (tier.includes('cheap') || tier.includes('budget')) {
+    dailyBase = 2000;
+  } else if (tier.includes('luxury')) {
+    dailyBase = 12000;
+  } else if (tier.includes('standard') || tier.includes('mid')) {
+    dailyBase = 4500;
+  }
+
+  const total = placesCost + dailyBase;
+  return total.toLocaleString('en-IN');
+};
+
+const ItinerarySection = ({ itinerary, tripHotelName, budget }) => {
   const [expandedDays, setExpandedDays] = useState({ 0: true }); // Expand first day by default
 
   const PlaceCard = ({ place, placeIndex, isLast }) => {
@@ -101,7 +152,7 @@ const ItinerarySection = ({ itinerary, tripHotelName }) => {
                     </div>
                     <div className="flex flex-col">
                       <span className="text-[7px] font-inter font-black sm:font-bold text-gray-600 sm:text-gray-500 uppercase tracking-widest mb-0.5">Budget</span>
-                      <span className="text-[12px] sm:text-[16px] font-urbanist font-bold text-white">~₹{dayPlan.totalExpense || '5k'}</span>
+                      <span className="text-[12px] sm:text-[16px] font-urbanist font-bold text-white">~₹{calculateDayBudget(dayPlan, budget)}</span>
                     </div>
                   </div>
 
