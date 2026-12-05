@@ -16,6 +16,7 @@ function Chat() {
     const [accessDenied, setAccessDenied] = useState(false);
     const [approvedTrips, setApprovedTrips] = useState([]);
     const [loadingTrips, setLoadingTrips] = useState(false);
+    const [activeDestination, setActiveDestination] = useState("");
     const [showEmojiPicker, setShowEmojiPicker] = useState(false);
     const messagesEndRef = useRef(null);
     const fileInputRef = useRef(null);
@@ -49,54 +50,76 @@ function Chat() {
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
+    // Load available chat channels
+    useEffect(() => {
+        if (!user) return;
+        let isMounted = true;
+        setLoadingTrips(true);
+
+        const fetchChannels = async () => {
+            try {
+                const endpoints = ['/bookings/user-bookings'];
+                if (user?.role === 'organiser') {
+                    endpoints.push('/organiser/my-managed-trips');
+                } else {
+                    endpoints.push('/trips/user-trips');
+                }
+
+                const responses = await Promise.all(endpoints.map(e => api.get(e)));
+
+                const bookings = (responses[0]?.data || [])
+                    .filter(b => b.status === 'approved' && b.tripId)
+                    .map(b => ({
+                        _id: b._id,
+                        chatId: b.tripId._id || b.tripId,
+                        destination: b.destination,
+                        image: b.hotelImage || b.tripId?.tripData?.hotels?.[0]?.imageUrl,
+                        subtext: b.hotelName || 'Joined Community',
+                        role: 'Traveler'
+                    }));
+
+                let managed = [];
+                if (responses[1]?.data) {
+                    const isOrg = user?.role === 'organiser';
+                    managed = responses[1].data.map(t => ({
+                        _id: t._id,
+                        chatId: t._id,
+                        destination: t.destination,
+                        image: t.tripData?.hotels?.[0]?.imageUrl || t.tripData?.locationInfo?.photoUrl,
+                        subtext: isOrg ? 'Your Managed Trip' : 'Your Personal Trip',
+                        role: isOrg ? 'Organiser' : 'Creator'
+                    }));
+                }
+
+                const allTrips = [...managed, ...bookings];
+                const uniqueTrips = Array.from(new Map(allTrips.map(item => [item.chatId, item])).values());
+                if (isMounted) setApprovedTrips(uniqueTrips);
+            } catch (err) {
+                console.error("Failed to fetch chat selection data", err);
+            } finally {
+                if (isMounted) setLoadingTrips(false);
+            }
+        };
+
+        fetchChannels();
+        return () => { isMounted = false; };
+    }, [user]);
+
+    // Handle Active Trip messages & socket connection
     useEffect(() => {
         if (!user) {
             navigate('/login');
             return;
         }
 
-        if (!tripId) {
-            setLoadingTrips(true);
-            const fetchData = async () => {
-                try {
-                    const endpoints = ['/bookings/user-bookings', '/organiser/my-managed-trips'];
-                    const responses = await Promise.all(endpoints.map(e => api.get(e)));
+        if (!tripId) return;
 
-                    const bookings = responses[0].data
-                        .filter(b => b.status === 'approved' && b.tripId)
-                        .map(b => ({
-                            _id: b._id,
-                            chatId: b.tripId._id || b.tripId,
-                            destination: b.destination,
-                            image: b.hotelImage || b.tripId?.tripData?.hotels?.[0]?.imageUrl,
-                            subtext: b.hotelName || 'Joined Community',
-                            role: 'Traveler'
-                        }));
-
-                    let managed = [];
-                    if (responses[1]) {
-                        managed = responses[1].data.map(t => ({
-                            _id: t._id,
-                            chatId: t._id,
-                            destination: t.destination,
-                            image: t.tripData?.hotels?.[0]?.imageUrl || t.tripData?.locationInfo?.photoUrl,
-                            subtext: 'Your Managed Trip',
-                            role: 'Organiser'
-                        }));
-                    }
-
-                    const allTrips = [...managed, ...bookings];
-                    const uniqueTrips = Array.from(new Map(allTrips.map(item => [item.chatId, item])).values());
-                    setApprovedTrips(uniqueTrips);
-                } catch (err) {
-                    console.error("Failed to fetch chat selection data", err);
-                } finally {
-                    setLoadingTrips(false);
-                }
-            };
-            fetchData();
-            return;
-        }
+        // Fetch destination name directly for header display
+        api.get(`/trips/${tripId}`)
+            .then(res => {
+                if (res.data?.destination) setActiveDestination(res.data.destination);
+            })
+            .catch(() => {});
 
         // Fetch channel metadata (Group + allowed Organiser <-> Traveler DM targets)
         api.get(`/messages/${tripId}/channels`).then((res) => {

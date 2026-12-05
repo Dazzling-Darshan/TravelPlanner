@@ -57,3 +57,4 @@ coverage/
 .eslintcache
 
 PROJECT_USER_GUIDE.md
+client/.vite/
