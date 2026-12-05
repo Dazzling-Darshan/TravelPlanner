@@ -98,7 +98,7 @@ router.get("/", async (req, res) => {
 router.put("/:id", verifyToken, async (req, res) => {
     try {
         const { id } = req.params;
-        const { destination, budget, duration, capacity, price, status, terms, packageNotes, isBooked, isPublic, selectedHotel, startDate, endDate } = req.body;
+        const { destination, budget, duration, capacity, price, status, terms, packageNotes, isBooked, isPublic, selectedHotel, startDate, endDate, itinerary, tripData } = req.body;
 
         const trip = await Trip.findById(id);
         if (!trip) return res.status(404).json({ message: "Trip not found" });
@@ -132,6 +132,18 @@ router.put("/:id", verifyToken, async (req, res) => {
         if (selectedHotel !== undefined) trip.selectedHotel = selectedHotel;
         if (startDate) trip.startDate = startDate;
         if (endDate) trip.endDate = endDate;
+
+        // Update itinerary / tripData
+        if (tripData) {
+            trip.tripData = tripData;
+            trip.markModified('tripData');
+        } else if (itinerary) {
+            trip.tripData = {
+                ...(trip.tripData || {}),
+                itinerary: itinerary
+            };
+            trip.markModified('tripData');
+        }
 
         const updatedTrip = await trip.save();
         res.json(updatedTrip);

@@ -166,7 +166,7 @@ io.on("connection", (socket) => {
 
     socket.on("send_message", async (data) => {
         console.log(`DEBUG: Received send_message from ${socket.user?.username}:`, data);
-        const { tripId, message, type, imageUrl } = data;
+        const { tripId, message, type, imageUrl, recipientId } = data;
 
         if (!tripId || tripId.length < 24 || !/^[0-9a-fA-F]{24}$/.test(tripId)) {
             console.error(`DEBUG: Missing or invalid tripId in send_message: ${tripId}`);
@@ -177,7 +177,12 @@ io.on("connection", (socket) => {
         try {
             // Re-verify membership/ownership
             const trip = await Trip.findById(tripId);
-            const isCreator = trip && trip.userId.toString() === socket.user.id;
+            if (!trip) {
+                socket.emit("error", { message: "Trip not found" });
+                return;
+            }
+            const tripOwnerId = trip.userId.toString();
+            const isCreator = tripOwnerId === socket.user.id;
 
             const isApprovedMember = await Booking.findOne({
                 tripId,
@@ -191,11 +196,36 @@ io.on("connection", (socket) => {
                 return;
             }
 
-            const roomName = `trip_${tripId}`;
+            // Validate private 1-on-1 DM rules (Organiser <-> Traveler only)
+            const isPrivateDm = Boolean(recipientId);
+            if (isPrivateDm) {
+                if (typeof recipientId !== "string" || !/^[0-9a-fA-F]{24}$/.test(recipientId)) {
+                    socket.emit("error", { message: "Invalid recipient ID format" });
+                    return;
+                }
+
+                if (!isCreator && recipientId !== tripOwnerId) {
+                    socket.emit("error", { message: "Private DMs are only allowed between travelers and the trip organiser." });
+                    return;
+                }
+
+                if (isCreator) {
+                    const recipientMember = await Booking.findOne({
+                        tripId,
+                        userId: recipientId,
+                        status: "approved"
+                    });
+                    if (!recipientMember) {
+                        socket.emit("error", { message: "Recipient is not an approved member of this trip." });
+                        return;
+                    }
+                }
+            }
 
             const newMessage = new Message({
                 tripId,
                 userId: socket.user.id,
+                recipientId: isPrivateDm ? recipientId : null,
                 username: socket.user.username,
                 message: message || (type === 'image' ? 'Sent a photo' : ''),
                 type: type || "text",
@@ -209,6 +239,7 @@ io.on("connection", (socket) => {
                 tripId,
                 author: socket.user.username,
                 senderId: socket.user.id,
+                recipientId: isPrivateDm ? recipientId : null,
                 message: savedMessage.message,
                 type: savedMessage.type,
                 imageUrl: savedMessage.imageUrl,
@@ -216,22 +247,46 @@ io.on("connection", (socket) => {
                 time: new Date().getHours() + ":" + new Date().getMinutes().toString().padStart(2, '0'),
             };
 
-            console.log(`DEBUG: Broadcasting message to ${roomName}`);
-            io.to(roomName).emit("receive_message", messageToSend);
+            if (isPrivateDm) {
+                // Deliver strictly to sender and recipient personal rooms
+                io.to(`user_${recipientId}`).emit("receive_message", messageToSend);
+                if (recipientId !== socket.user.id) {
+                    io.to(`user_${socket.user.id}`).emit("receive_message", messageToSend);
+                }
 
-            // NOTIFICATIONS
-            const members = await Booking.find({ tripId, status: "approved", userId: { $ne: socket.user.id } });
-
-            for (const member of members) {
+                // Private Notification for recipient only
                 const notif = new Notification({
-                    userId: member.userId,
+                    userId: recipientId,
                     type: "chat_message",
-                    message: `New ${type === 'image' ? 'photo' : 'message'} from ${socket.user.username}`,
-                    link: `/chat?tripId=${tripId}`,
+                    message: `Private ${type === 'image' ? 'photo' : 'message'} from ${socket.user.username}`,
+                    link: `/chat?tripId=${tripId}&dm=${socket.user.id}`,
                     relatedId: savedMessage._id
                 });
                 await notif.save();
-                io.to(`user_${member.userId}`).emit("notification_new", notif);
+                io.to(`user_${recipientId}`).emit("notification_new", notif);
+            } else {
+                const roomName = `trip_${tripId}`;
+                console.log(`DEBUG: Broadcasting message to ${roomName}`);
+                io.to(roomName).emit("receive_message", messageToSend);
+
+                // Group Notifications for all approved members + organiser (except sender)
+                const members = await Booking.find({ tripId, status: "approved", userId: { $ne: socket.user.id } });
+                const notifyUserIds = new Set(members.map(m => m.userId.toString()));
+                if (tripOwnerId !== socket.user.id) {
+                    notifyUserIds.add(tripOwnerId);
+                }
+
+                for (const targetUserId of notifyUserIds) {
+                    const notif = new Notification({
+                        userId: targetUserId,
+                        type: "chat_message",
+                        message: `New ${type === 'image' ? 'photo' : 'message'} from ${socket.user.username}`,
+                        link: `/chat?tripId=${tripId}`,
+                        relatedId: savedMessage._id
+                    });
+                    await notif.save();
+                    io.to(`user_${targetUserId}`).emit("notification_new", notif);
+                }
             }
 
         } catch (err) {

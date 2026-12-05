@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext'
 import api from '../service/api'
 import { Link } from 'react-router-dom'
 import { Calendar, Trash2, MapPin } from 'lucide-react'
+import { getTripThumbnail, handleThumbnailError } from '../utils/tripImage'
 
 function MyTrips() {
     const { user } = useAuth()
@@ -94,16 +95,10 @@ function MyTrips() {
                                         <div className='relative h-[160px] overflow-hidden rounded-[12px] mb-4 bg-black/50'>
                                             <div className="absolute inset-0 bg-black/20 z-10 group-hover/card:bg-transparent transition-colors duration-500 pointer-events-none"></div>
                                             <img
-                                                src={trip.tripData?.locationInfo?.photoUrl || trip.tripData?.hotels?.[0]?.imageUrl || '/placeholder.jpg'}
+                                                src={getTripThumbnail(trip)}
                                                 alt={trip.destination}
                                                 className='h-full w-full object-cover transition-transform duration-1000 group-hover/card:scale-105'
-                                                onError={(e) => {
-                                                    if (e.target.src.includes(trip.tripData?.locationInfo?.photoUrl) && trip.tripData?.hotels?.[0]?.imageUrl) {
-                                                        e.target.src = trip.tripData?.hotels?.[0]?.imageUrl;
-                                                    } else {
-                                                        e.target.src = '/placeholder.jpg';
-                                                    }
-                                                }}
+                                                onError={(e) => handleThumbnailError(e, trip)}
                                             />
                                             {/* Status Badge */}
                                             <div className='absolute bottom-2 left-2 z-20 flex items-center gap-1.5'>
@@ -137,7 +132,7 @@ function MyTrips() {
                                                 )}
                                                 {trip.price > 0 && (
                                                     <span className='px-2.5 py-1 bg-white/5 text-gray-300 rounded text-[10px] font-inter font-bold border border-white/10'>
-                                                        ${trip.price}
+                                                        ₹{Number(trip.price).toLocaleString('en-IN')}
                                                     </span>
                                                 )}
                                             </div>
@@ -198,10 +193,10 @@ function MyTrips() {
                                             <div className='relative h-[140px] overflow-hidden rounded-[12px] mb-4 bg-black/50'>
                                                 <div className="absolute inset-0 bg-black/20 z-10 group-hover/card:bg-transparent transition-colors duration-500 pointer-events-none"></div>
                                                 <img
-                                                    src={booking.hotelImage || booking.tripId?.tripData?.locationInfo?.photoUrl || booking.tripId?.tripData?.hotels?.[0]?.imageUrl || '/placeholder.jpg'}
+                                                    src={getTripThumbnail(booking.tripId, booking.hotelImage)}
                                                     alt={booking.hotelName || booking.destination}
                                                     className='h-full w-full object-cover transition-transform duration-1000 group-hover/card:scale-105'
-                                                    onError={(e) => { e.target.src = '/placeholder.jpg'; }}
+                                                    onError={(e) => handleThumbnailError(e, booking.tripId)}
                                                 />
                                                 <div className='absolute top-2 right-2 z-20'>
                                                     <span className={`px-2.5 py-1 rounded-md text-[9px] font-urbanist font-bold uppercase tracking-widest text-white shadow-lg
@@ -217,10 +212,17 @@ function MyTrips() {
                                                 <h2 className='font-urbanist font-bold text-[16px] tracking-tight text-white mb-1 truncate'>
                                                     {booking.tripId?.tripData?.hotels?.[0]?.hotelName || booking.destination || 'Unnamed Trip'}
                                                 </h2>
-                                                <div className="flex items-center gap-1.5 text-gray-500 font-inter text-[11px] mb-4 line-clamp-1">
+                                                <div className="flex items-center gap-1.5 text-gray-500 font-inter text-[11px] mb-3 line-clamp-1">
                                                     <MapPin className="w-3 h-3 shrink-0" />
                                                     <span className="truncate">{booking.destination}</span>
                                                 </div>
+
+                                                {booking.tokenAmount ? (
+                                                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-500/10 border border-emerald-500/20 rounded text-[10px] text-emerald-400 font-inter font-bold mb-3 w-fit">
+                                                        <span>Token Paid:</span>
+                                                        <span>₹{Number(booking.tokenAmount).toLocaleString('en-IN')}</span>
+                                                    </div>
+                                                ) : null}
 
                                                 <div className='mt-auto space-y-2 pt-3 border-t border-white/10'>
                                                     {booking.status === 'approved' && (

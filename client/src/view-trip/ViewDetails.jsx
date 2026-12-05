@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, MapPin, Star, Clock,
   CheckCircle,
-  Users, MessageSquare, Tag, AlertCircle, Share2, Info, LayoutGrid, List, Globe, ArrowRight
+  Users, MessageSquare, Tag, AlertCircle, Share2, Info, LayoutGrid, List, Globe, ArrowRight, Shield
 } from 'lucide-react';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import { Navigation as SwiperNav, Pagination, Autoplay } from 'swiper/modules';
@@ -16,11 +16,16 @@ import { useToast } from '../components/ui/toast';
 import PaymentModal from '../components/PaymentModal';
 import ItinerarySection from '../components/ItinerarySection';
 import TravelLoader from '../components/custom/TravelLoader';
+import { calculateTokenAmount } from '../utils/tokenCalculator';
 
 const ViewDetails = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { hotel, isHotel = true, tripId, tripHotelName } = location.state || {};
+  const searchParams = new URLSearchParams(location.search);
+  const queryTripId = searchParams.get('tripId');
+  const effectiveTripId = tripId || hotel?.tripId || queryTripId;
+
   const [loading, setLoading] = useState(!hotel);
   const [activeTab, setActiveTab] = useState('overview');
 
@@ -49,7 +54,7 @@ const ViewDetails = () => {
   const displayTitle = tripHotelName || name;
   const description = isHotel ? hotel?.description || 'A sanctuary of modern luxury and refined comfort.' : hotel?.details || 'A testament to architectural brilliance and cultural significance.';
   const address = hotel?.address || 'Premium Coordinates, Intelligence Sector';
-  const price = isHotel ? (hotel.price || '₹12,400') : (hotel.ticketPricing || '₹850');
+  const price = isHotel ? (hotel.price || '₹4,500') : (hotel.ticketPricing || '₹850');
   const rating = hotel?.rating || '4.9';
   const bestTime = hotel?.bestTimeToVisit || '08:00 - 18:00';
 
@@ -63,25 +68,58 @@ const ViewDetails = () => {
 
     let isMounted = true;
 
-    if (user) {
-      api.get(`/bookings/status/${encodeURIComponent(destinationName)}`)
-        .then(({ data }) => {
-          if (isMounted && data?.status) setBookingStatus(data.status);
-        })
-        .catch((error) => {
-          console.error("Status validation failed", error);
-        });
-    }
+    const checkStatus = async () => {
+      if (!user) return;
 
-    if (tripId && typeof tripId === 'string' && tripId.length >= 24) {
+      try {
+        // 1. If we have a tripId, check booking status by tripId first (from Explore or ViewTrip)
+        if (effectiveTripId && typeof effectiveTripId === 'string' && effectiveTripId.length >= 24) {
+          const { data: statusData } = await api.get(`/bookings/status/id/${effectiveTripId}`);
+          if (isMounted && statusData?.status && statusData.status !== 'none') {
+            setBookingStatus(statusData.status);
+            return;
+          }
+        }
+
+        // 2. Secondary fallback: check by destination name
+        const { data: destData } = await api.get(`/bookings/status/${encodeURIComponent(destinationName)}`);
+        if (isMounted && destData?.status && destData.status !== 'none') {
+          setBookingStatus(destData.status);
+          return;
+        }
+
+        if (isMounted) setBookingStatus('none');
+      } catch (error) {
+        console.error("Status validation failed", error);
+      }
+    };
+
+    checkStatus();
+
+    if (effectiveTripId && typeof effectiveTripId === 'string' && effectiveTripId.length >= 24) {
       Promise.all([
-        api.get(`/trips/${tripId}`),
-        api.get(`/bookings/trip/${tripId}/members`)
+        api.get(`/trips/${effectiveTripId}`),
+        api.get(`/bookings/trip/${effectiveTripId}/members`)
       ])
         .then(([tripRes, membersRes]) => {
           if (isMounted) {
             setTripData(tripRes.data);
-            setMembers(membersRes.data);
+            setMembers(membersRes.data || []);
+
+            // Check if current user is the owner of the trip
+            const ownerId = tripRes.data?.userId?._id || tripRes.data?.userId;
+            if (user && ownerId && ownerId.toString() === user.id.toString()) {
+              setBookingStatus('approved');
+            } else if (user && tripRes.data?.destination) {
+              // If booking wasn't matched yet, check by trip destination
+              api.get(`/bookings/status/${encodeURIComponent(tripRes.data.destination)}`)
+                .then(({ data: tripDestData }) => {
+                  if (isMounted && tripDestData?.status && tripDestData.status !== 'none') {
+                    setBookingStatus(tripDestData.status);
+                  }
+                })
+                .catch(() => {});
+            }
           }
         })
         .catch((err) => {
@@ -92,7 +130,7 @@ const ViewDetails = () => {
     return () => {
       isMounted = false;
     };
-  }, [hotel, user, tripId, destinationName]);
+  }, [hotel, user, effectiveTripId, destinationName]);
 
   const handleJoinTrip = () => {
     if (!user) {
@@ -103,21 +141,31 @@ const ViewDetails = () => {
     setShowPaymentModal(true);
   };
 
+  const tokenInfo = calculateTokenAmount(tripData);
+
   const processBooking = async () => {
     try {
+      const targetDestination = tripData?.destination || destinationName;
       await api.post('/bookings/join', {
-        destination: destinationName,
-        tripId: tripId || hotel?.tripId,
+        destination: targetDestination,
+        tripId: effectiveTripId || undefined,
         hotelId: hotel?.id || hotel?.name,
         hotelName: name,
         hotelImage: images[0],
         hotelAddress: address,
-        price: price
+        tokenAmount: tokenInfo.amount,
+        price: tokenInfo.isOrganiserFixed
+          ? `₹${tokenInfo.fullPrice} (Token: ₹${tokenInfo.formattedAmount})`
+          : `₹${tokenInfo.formattedAmount} (Token)`
       });
 
       setBookingStatus('pending');
       setShowPaymentModal(false);
-      toast({ title: "Request Sent!", description: "Awaiting approval from the trip organiser.", type: "success" });
+      toast({
+        title: "Token Authorized!",
+        description: `₹${tokenInfo.formattedAmount} deposit confirmed. Request sent to organiser.`,
+        type: "success"
+      });
     } catch (error) {
       const errorMsg = error.response?.data?.message || "Failed to join trip.";
       toast({ title: "Error", description: errorMsg, variant: "destructive" });
@@ -296,7 +344,7 @@ const ViewDetails = () => {
                 {activeTab === 'itinerary' && (
                   <div className="bg-[#0a0a0a] border border-white/10 p-10 rounded-sm mt-4">
                     {tripData?.tripData?.itinerary ? (
-                      <ItinerarySection itinerary={tripData.tripData.itinerary} />
+                      <ItinerarySection itinerary={tripData.tripData.itinerary} budget={tripData?.budget} />
                     ) : (
                       <div className="py-24 text-center opacity-30">
                         <List className="w-12 h-12 mx-auto mb-4" />
@@ -351,30 +399,42 @@ const ViewDetails = () => {
 
               <div className="space-y-4 relative z-10">
                 {bookingStatus === 'none' && (
-                  <button
-                    onClick={handleJoinTrip}
-                    className="w-full h-16 bg-white hover:bg-gray-200 text-black rounded-sm font-urbanist font-black text-[16px] uppercase tracking-widest transition-all flex items-center justify-center gap-4 cursor-pointer active:scale-[0.98]"
-                  >
-                    Join Trip
-                    <ArrowRight className="w-5 h-5" />
-                  </button>
+                  <div className="space-y-3">
+                    <div className="p-3 bg-white/[0.03] border border-white/5 rounded-sm flex justify-between items-center text-xs">
+                      <span className="text-gray-400 font-bold uppercase tracking-wider text-[10px]">Slot Deposit:</span>
+                      <span className="text-emerald-400 font-urbanist font-black text-sm">₹{tokenInfo.formattedAmount}</span>
+                    </div>
+                    <button
+                      onClick={handleJoinTrip}
+                      className="w-full h-16 bg-white hover:bg-gray-200 text-black rounded-sm font-urbanist font-black text-[15px] uppercase tracking-widest transition-all flex items-center justify-center gap-3 cursor-pointer active:scale-[0.98]"
+                    >
+                      Reserve Slot • Pay ₹{tokenInfo.formattedAmount}
+                      <ArrowRight className="w-5 h-5" />
+                    </button>
+                  </div>
                 )}
 
                 {bookingStatus === 'pending' && (
-                  <div className="w-full h-16 bg-white/5 border border-white/10 rounded-sm text-gray-600 font-black text-[12px] uppercase tracking-widest flex items-center justify-center gap-3">
-                    <Clock className="w-4 h-4" />
-                    Pending Auth
+                  <div className="w-full p-4 bg-amber-500/10 border border-amber-500/20 rounded-sm text-amber-300 font-urbanist font-bold text-[12px] uppercase tracking-wider flex items-center justify-center gap-3">
+                    <Clock className="w-4 h-4 text-amber-400 animate-pulse" />
+                    <span>Token Deposit Paid • Pending Auth</span>
                   </div>
                 )}
 
                 {bookingStatus === 'approved' && (
-                  <button
-                    onClick={() => navigate('/chat', { state: { tripId } })}
-                    className="w-full h-16 bg-white text-black hover:bg-gray-200 rounded-sm font-urbanist font-black text-[16px] uppercase tracking-widest flex items-center justify-center gap-4 transition-all cursor-pointer shadow-lg"
-                  >
-                    <MessageSquare className="w-5 h-5" />
-                    Open Chat
-                  </button>
+                  <div className="space-y-3">
+                    <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-sm flex items-center justify-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-wider">
+                      <CheckCircle className="w-4 h-4" />
+                      <span>Membership Confirmed</span>
+                    </div>
+                    <button
+                      onClick={() => navigate(`/chat?tripId=${effectiveTripId || tripId}`)}
+                      className="w-full h-16 bg-white text-black hover:bg-gray-200 rounded-sm font-urbanist font-black text-[16px] uppercase tracking-widest flex items-center justify-center gap-4 transition-all cursor-pointer shadow-lg"
+                    >
+                      <MessageSquare className="w-5 h-5" />
+                      Open Crew Chat
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -412,8 +472,10 @@ const ViewDetails = () => {
         isOpen={showPaymentModal}
         onClose={() => setShowPaymentModal(false)}
         onSuccess={processBooking}
-        amount={isHotel ? (price.replace(/[^\d]/g, '') || '10000') : '1500'}
-        itemName={name}
+        amount={tokenInfo.amount}
+        itemName={name || displayTitle}
+        tokenDetails={tokenInfo}
+        fullPrice={tokenInfo.isOrganiserFixed ? tokenInfo.fullPrice : null}
       />
     </div>
   );

@@ -4,12 +4,20 @@ import { Eye, Calendar, User } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../ui/toast';
 import api from '../../service/api';
+import PaymentModal from '../PaymentModal';
+import { calculateTokenAmount } from '../../utils/tokenCalculator';
 
 const UserTripCard = ({ trip, isJoined, bookingStatus }) => {
     const navigate = useNavigate();
     const { user } = useAuth();
     const toast = useToast();
     const [joining, setJoining] = React.useState(false);
+    const [showPaymentModal, setShowPaymentModal] = React.useState(false);
+    const [localStatus, setLocalStatus] = React.useState(null);
+
+    const tokenInfo = React.useMemo(() => calculateTokenAmount(trip), [trip]);
+    const effectiveJoined = isJoined || localStatus !== null;
+    const effectiveStatus = localStatus || bookingStatus;
 
     // Explicit Ownership Check
     const isOwner = React.useMemo(() => {
@@ -28,7 +36,7 @@ const UserTripCard = ({ trip, isJoined, bookingStatus }) => {
         setImgSrc('https://images.unsplash.com/photo-1469474968028-56623f02e42e?w=800');
     };
 
-    const handleJoinClick = async (e) => {
+    const handleJoinClick = (e) => {
         e.preventDefault();
         e.stopPropagation();
 
@@ -38,6 +46,10 @@ const UserTripCard = ({ trip, isJoined, bookingStatus }) => {
             return;
         }
 
+        setShowPaymentModal(true);
+    };
+
+    const processJoinPayment = async () => {
         setJoining(true);
         try {
             await api.post('/bookings/join', {
@@ -45,9 +57,14 @@ const UserTripCard = ({ trip, isJoined, bookingStatus }) => {
                 tripId: trip._id,
                 hotelName: trip.tripData?.hotels?.[0]?.hotelName || "Main Accommodation",
                 hotelImage: imgSrc,
-                price: trip.budget || "Varies"
+                tokenAmount: tokenInfo.amount,
+                price: tokenInfo.isOrganiserFixed
+                    ? `₹${tokenInfo.fullPrice} (Token: ₹${tokenInfo.formattedAmount})`
+                    : `₹${tokenInfo.formattedAmount} (Token)`
             });
-            toast.success("Join request sent to organiser!");
+            setShowPaymentModal(false);
+            setLocalStatus('pending');
+            toast.success(`₹${tokenInfo.formattedAmount} token deposit authorized! Join request sent.`);
         } catch (err) {
             toast.error(err.response?.data?.message || "Failed to join trip");
         } finally {
@@ -102,11 +119,16 @@ const UserTripCard = ({ trip, isJoined, bookingStatus }) => {
             {/* Bottom Section */}
             <div className="flex items-end justify-between mt-auto pt-4 sm:pt-6 border-t border-white/10 gap-2">
 
-                {/* Budget */}
+                {/* Budget & Token Info */}
                 <div className='flex flex-col'>
-                    <span className='text-[10px] sm:text-[11px] font-inter text-gray-500 font-medium tracking-wider mb-0.5'>Est. Budget</span>
+                    <span className='text-[10px] sm:text-[11px] font-inter text-gray-500 font-medium tracking-wider mb-0.5'>
+                        {trip.price > 0 ? 'Package' : 'Est. Budget'}
+                    </span>
                     <span className='font-urbanist font-bold text-[16px] sm:text-[18px] text-white'>
-                        {trip.price > 0 ? `₹${trip.price}` : `₹${trip.budget === 'Luxury' ? '50,000+' : trip.budget === 'Standard' ? '20,000+' : '10,000+'}`}
+                        {trip.price > 0 ? `₹${Number(trip.price).toLocaleString('en-IN')}` : `₹${trip.budget === 'Luxury' ? '50,000+' : trip.budget === 'Standard' ? '20,000+' : '10,000+'}`}
+                    </span>
+                    <span className='text-[10px] text-emerald-400 font-inter font-bold mt-0.5'>
+                        Token: ₹{tokenInfo.formattedAmount}
                     </span>
                 </div>
 
@@ -125,7 +147,7 @@ const UserTripCard = ({ trip, isJoined, bookingStatus }) => {
                         </button>
                     ) : (
                         <>
-                            {!isJoined && (
+                            {!effectiveJoined && (
                                 <button
                                     onClick={(e) => {
                                         e.preventDefault();
@@ -140,28 +162,39 @@ const UserTripCard = ({ trip, isJoined, bookingStatus }) => {
                             )}
 
                             <button
-                                onClick={!isJoined ? handleJoinClick : undefined}
+                                onClick={!effectiveJoined ? handleJoinClick : undefined}
                                 disabled={joining}
                                 className={`px-4 sm:px-5 h-9 sm:h-10 rounded-lg text-[12px] sm:text-[13px] font-inter font-bold transition-all flex items-center justify-center gap-1.5 min-w-[80px] sm:min-w-[100px]
-                                        ${isJoined
+                                        ${effectiveJoined
                                         ? 'bg-transparent border border-white/20 text-white cursor-default'
                                         : 'bg-white text-black hover:bg-gray-200 shadow-lg active:scale-95'}`}
                             >
                                 {joining ? (
                                     <div className="w-3.5 h-3.5 border-2 border-black border-t-transparent rounded-full animate-spin"></div>
-                                ) : isJoined ? (
+                                ) : effectiveJoined ? (
                                     <div className='flex items-center gap-1.5'>
                                         <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></div>
-                                        {bookingStatus === 'approved' ? 'Joined' : 'Requested'}
+                                        {effectiveStatus === 'approved' ? 'Joined' : 'Requested'}
                                     </div>
                                 ) : (
-                                    'Join'
+                                    `Join • ₹${tokenInfo.formattedAmount}`
                                 )}
                             </button>
                         </>
                     )}
                 </div>
             </div>
+
+            {/* Token Deposit Payment Modal */}
+            <PaymentModal
+                isOpen={showPaymentModal}
+                onClose={() => setShowPaymentModal(false)}
+                onSuccess={processJoinPayment}
+                amount={tokenInfo.amount}
+                itemName={trip.destination}
+                tokenDetails={tokenInfo}
+                fullPrice={tokenInfo.isOrganiserFixed ? tokenInfo.fullPrice : null}
+            />
         </div>
     );
 };
