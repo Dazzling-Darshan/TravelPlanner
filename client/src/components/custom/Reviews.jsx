@@ -1,5 +1,6 @@
 import React from 'react';
 import { Star, User } from 'lucide-react';
+import { Link } from 'react-router-dom';
 
 const reviewsCol1 = [
     {
@@ -58,13 +59,13 @@ export default function Reviews() {
                     </p>
 
                     <div className="flex items-center gap-6">
-                        <button className="px-6 py-2.5 rounded-full border border-white text-white font-inter font-bold text-[13px] hover:bg-white hover:text-black transition-all">
+                        <Link to="/explore" className="px-6 py-2.5 rounded-full border border-white text-white font-inter font-bold text-[13px] hover:bg-white hover:text-black transition-all">
                             Explore
-                        </button>
-                        <button className="text-white font-inter font-bold text-[13px] flex items-center gap-1.5 hover:text-gray-300 transition-colors">
+                        </Link>
+                        {/* <button className="text-white font-inter font-bold text-[13px] flex items-center gap-1.5 hover:text-gray-300 transition-colors">
                             Stories
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg>
-                        </button>
+                        </button> */}
                     </div>
                 </div>
 

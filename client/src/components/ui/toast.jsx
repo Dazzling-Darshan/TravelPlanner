@@ -68,28 +68,33 @@ export function ToastProvider({ children }) {
           <li
             key={t.id}
             tabIndex={0}
-            className={`text-center text-xl
+            className={`text-center
               cn-toast
               pointer-events-auto
-              w-[360px] max-w-[calc(100vw-2rem)]
-              rounded-xl border shadow-lg
-              px-5 py-3
+              w-[380px] max-w-[calc(100vw-2rem)]
+              rounded-[16px] border backdrop-blur-xl shadow-2xl
+              px-5 py-3.5
               flex flex-col gap-1
               animate-toast-in
-              ${t.type === 'error' ? 'bg-red-500 text-white border-red-600' :
-                t.type === 'success' ? 'bg-green-500 text-white border-green-600' :
-                  t.type === 'loading' ? 'bg-blue-500 text-white border-blue-600' :
-                    'bg-white text-black border-gray-200'}`}
+              bg-[#0a0a0a]/95 text-white
+              ${t.type === 'error' ? 'border-red-500/40 shadow-[0_0_25px_rgba(239,68,68,0.15)]' :
+                t.type === 'success' ? 'border-emerald-500/40 shadow-[0_0_25px_rgba(16,185,129,0.15)]' :
+                  t.type === 'loading' ? 'border-white/25' :
+                    'border-white/15'}`}
             style={{
               "--index": index,
             }}
           >
-            <p className={`font-medium ${t.type ? 'text-white' : 'text-gray-900'}`}>
+            <p className={`font-urbanist font-bold text-[15px] tracking-tight ${
+              t.type === 'error' ? 'text-red-400' :
+                t.type === 'success' ? 'text-emerald-400' :
+                  'text-white'
+            }`}>
               {t.title}
             </p>
 
             {t.description && (
-              <p className={`text-sm ${t.type ? 'text-white/90' : 'text-gray-600'}`}>
+              <p className="font-inter text-[13px] text-gray-300 leading-relaxed">
                 {t.description}
               </p>
             )}

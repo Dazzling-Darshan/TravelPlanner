@@ -24,11 +24,16 @@ export default function TrustedBy() {
                                     Start your trip
                                 </Button>
                             </Link>
-                            <Link to="#features">
-                                <div className="flex items-center text-sm font-semibold hover:text-gray-300 cursor-pointer group">
-                                    See features <ChevronRight className="w-4 h-4 ml-1 group-hover:translate-x-1 transition-transform" />
-                                </div>
-                            </Link>
+                            <a
+                                href="#features"
+                                onClick={(e) => {
+                                    e.preventDefault();
+                                    document.getElementById('features')?.scrollIntoView({ behavior: 'smooth' });
+                                }}
+                                className="flex items-center text-sm font-semibold text-white hover:text-gray-300 cursor-pointer group"
+                            >
+                                See features <ChevronRight className="w-4 h-4 ml-1 group-hover:translate-x-1 transition-transform" />
+                            </a>
                         </div>
                     </div>
                 </div>

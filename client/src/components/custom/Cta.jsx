@@ -38,7 +38,7 @@ export default function Cta() {
                             </Button>
                         </Link>
 
-                        <Link to="#explore">
+                        <Link to="/explore">
                             <Button variant="outline" className="h-12 px-8 text-white border-white bg-transparent hover:bg-white/20 font-inter font-bold text-[14px] rounded-full transition-all shadow-none">
                                 Explore
                             </Button>
