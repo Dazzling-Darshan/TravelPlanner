@@ -421,6 +421,13 @@ const ViewDetails = () => {
                   </div>
                 )}
 
+                {(bookingStatus === 'rejected' || bookingStatus === 'revoked') && (
+                  <div className="w-full p-4 bg-sky-500/10 border border-sky-500/20 rounded-sm text-sky-300 font-urbanist font-bold text-[12px] uppercase tracking-wider flex items-center justify-center gap-3">
+                    <AlertCircle className="w-4 h-4 text-sky-400" />
+                    <span>{bookingStatus === 'revoked' ? 'Access Revoked • Token Refunded' : 'Request Rejected • Token Refunded'}</span>
+                  </div>
+                )}
+
                 {bookingStatus === 'approved' && (
                   <div className="space-y-3">
                     <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-sm flex items-center justify-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-wider">

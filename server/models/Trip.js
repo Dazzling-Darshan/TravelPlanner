@@ -39,6 +39,10 @@ const TripSchema = new mongoose.Schema({
         type: Number,
         default: 0,
     },
+    tokenAmount: {
+        type: Number,
+        default: 0, // 0 = auto-calculate (10% of fixed price or budget tier)
+    },
     terms: {
         type: String,
         default: "1. All members must follow safety guidelines. 2. Payments are non-refundable after approval. 3. Respect local culture.",

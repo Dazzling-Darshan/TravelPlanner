@@ -368,14 +368,34 @@ async function createSmartItinerary(places, hotels, days, location, traveler, bu
     if (!genAI) {
       throw new Error("Gemini API key not configured");
     }
-    // UPDATED MODEL NAME
-    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
-    const result = await model.generateContent(prompt);
-    let text = result.response.text();
 
-    // Clean JSON if AI wraps it in markdown code blocks
-    text = text.replace(/```json/g, "").replace(/```/g, "").trim();
-    const data = JSON.parse(text);
+    const generateWithModelFallback = async (promptText) => {
+      const modelCandidates = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
+      let lastErr;
+      for (const modelName of modelCandidates) {
+        try {
+          const model = genAI.getGenerativeModel({
+            model: modelName,
+            generationConfig: { responseMimeType: "application/json" }
+          });
+          const res = await model.generateContent(promptText);
+          return res.response.text();
+        } catch (err) {
+          lastErr = err;
+          console.warn(`Model ${modelName} failed, trying next:`, err.message);
+        }
+      }
+      throw lastErr;
+    };
+
+    const parseAiJson = (rawText) => {
+      const cleaned = rawText.replace(/```json/gi, "").replace(/```/g, "").trim();
+      const match = cleaned.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
+      return JSON.parse(match ? match[0] : cleaned);
+    };
+
+    const text = await generateWithModelFallback(prompt);
+    const data = parseAiJson(text);
     let aiItinerary = data.itinerary || data;
 
     // --- STRIKE 1: Placeholder Validation ---
@@ -388,10 +408,8 @@ async function createSmartItinerary(places, hotels, days, location, traveler, bu
       I REPEAT: DO NOT USE PLACEHOLDERS. Use ACTUAL FAMOUS NAMES of real landmarks in ${location} from your training data. 
       Example: If in Agra, use "Taj Mahal", not "Local Attraction".`;
 
-      const retryResult = await model.generateContent(retryPrompt);
-      let retryText = retryResult.response.text();
-      retryText = retryText.replace(/```json/g, "").replace(/```/g, "").trim();
-      const retryData = JSON.parse(retryText);
+      const retryText = await generateWithModelFallback(retryPrompt);
+      const retryData = parseAiJson(retryText);
       aiItinerary = retryData.itinerary || retryData;
     }
 
@@ -457,15 +475,49 @@ function defaultItineraryGrouping(places, days, location, budget = 'Standard') {
   const placesPerDay = Math.max(3, Math.ceil(places.length / days));
   const itinerary = [];
 
+  const fallbackTemplates = [
+    [
+      { suffix: 'Historic Old Quarter', details: `Guided morning walk through the heritage streets and iconic architecture of ${location}.`, visitTime: '09:30 AM', duration: '2.5h', ticketPricing: 'Free' },
+      { suffix: 'Central Market & Bazaar', details: `Explore vibrant local crafts, spices, and traditional street food in ${location}.`, visitTime: '01:00 PM', duration: '2h', ticketPricing: '₹300' },
+      { suffix: 'Sunset Viewpoint', details: `Take in panoramic evening views across the skyline of ${location}.`, visitTime: '05:30 PM', duration: '1.5h', ticketPricing: 'Free' }
+    ],
+    [
+      { suffix: 'National Cultural Museum', details: `Discover regional history, art, and artifacts showcasing ${location}'s heritage.`, visitTime: '10:00 AM', duration: '2.5h', ticketPricing: '₹500' },
+      { suffix: 'Artisan & Cafe District', details: `Relax at popular local cafes and browse boutique workshops in ${location}.`, visitTime: '01:30 PM', duration: '2h', ticketPricing: '₹600' },
+      { suffix: 'Botanical Park & Promenade', details: `Evening stroll through scenic gardens and lively public squares in ${location}.`, visitTime: '05:00 PM', duration: '2h', ticketPricing: 'Free' }
+    ],
+    [
+      { suffix: 'Heritage Landmark & Fort', details: `Visit one of ${location}'s signature historical sites with great photo spots.`, visitTime: '09:00 AM', duration: '3h', ticketPricing: '₹400' },
+      { suffix: 'Traditional Culinary Experience', details: `Sample signature regional dishes and local specialties in ${location}.`, visitTime: '01:00 PM', duration: '2h', ticketPricing: '₹800' },
+      { suffix: 'Evening Cultural Square', details: `Experience evening atmosphere, music, and local nightlife in ${location}.`, visitTime: '06:00 PM', duration: '2h', ticketPricing: 'Free' }
+    ]
+  ];
+
   for (let i = 0; i < days; i++) {
     const start = i * placesPerDay;
     const end = Math.min(start + placesPerDay, places.length);
     let dayPlaces = places.slice(start, end);
 
-    // If we absolutely have no real places left, don't use "Local Attraction"
-    // Instead, use location-specific naming that sounds better, but prioritize real results
     if (dayPlaces.length === 0 && places.length > 0) {
-      dayPlaces = [places[i % places.length]]; // Reuse a real place if necessary
+      dayPlaces = [places[i % places.length]];
+    }
+
+    // Never return an empty stops list if both Gemini and Overpass returned 0 places
+    if (dayPlaces.length === 0) {
+      const template = fallbackTemplates[i % fallbackTemplates.length];
+      dayPlaces = template.map((item) => ({
+        placeName: `${location} ${item.suffix}`,
+        details: item.details,
+        imageUrl: `https://images.unsplash.com/photo-1469474968028-56623f02e42e?w=800&auto=format&fit=crop&q=80`,
+        geoCoordinates: { lat: 0, lng: 0 },
+        ticketPricing: item.ticketPricing,
+        estimatedCost: item.ticketPricing,
+        rating: '4.5',
+        travelTime: '20 min from center',
+        bestTimeToVisit: item.visitTime,
+        visitTime: item.visitTime,
+        duration: item.duration
+      }));
     }
 
     const placesCost = dayPlaces.reduce((sum, p) => {

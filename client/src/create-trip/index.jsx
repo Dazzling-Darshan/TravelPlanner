@@ -33,20 +33,22 @@ function CreateTrip() {
   }, [user, authLoading, navigate, toast]);
 
   const handleInputChange = (name, value) => {
-    setFormData({
-      ...formData,
+    setFormData((prev) => ({
+      ...prev,
       [name]: value
-    });
+    }));
   };
 
   useEffect(() => {
     if (formData.startDate && formData.endDate) {
       const start = new Date(formData.startDate);
       const end = new Date(formData.endDate);
-      if (end >= start) {
+      if (!isNaN(start.getTime()) && !isNaN(end.getTime()) && end >= start) {
         const diffTime = Math.abs(end - start);
         const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
-        setFormData(prev => ({ ...prev, noOfDays: diffDays }));
+        setFormData((prev) => ({ ...prev, noOfDays: diffDays }));
+      } else {
+        setFormData((prev) => ({ ...prev, noOfDays: null }));
       }
     }
   }, [formData.startDate, formData.endDate]);
@@ -58,17 +60,50 @@ function CreateTrip() {
       return;
     }
 
-    if (!formData?.location || !formData?.budget || !formData?.traveler || !formData?.noOfDays || formData.noOfDays > 15) {
-      toast({ title: "Incomplete Details", description: "Please provide all details. Plan up to 15 days.", variant: "destructive" });
+    const locationText = typeof formData?.location === 'string'
+      ? formData.location.trim()
+      : (formData?.location?.display_name || formData?.location?.name || '').trim();
+
+    if (!locationText) {
+      toast({ title: "Missing Destination", description: "Please enter or select a destination.", variant: "destructive" });
+      return;
+    }
+
+    if (!formData?.startDate || !formData?.endDate) {
+      toast({ title: "Missing Dates", description: "Please select both arrival and departure dates.", variant: "destructive" });
+      return;
+    }
+
+    if (new Date(formData.endDate) < new Date(formData.startDate)) {
+      toast({ title: "Invalid Date Range", description: "Departure date must be on or after the arrival date.", variant: "destructive" });
+      return;
+    }
+
+    const start = new Date(formData.startDate);
+    const end = new Date(formData.endDate);
+    const computedDays = Math.ceil(Math.abs(end - start) / (1000 * 60 * 60 * 24)) + 1;
+
+    if (!computedDays || computedDays < 1 || computedDays > 15) {
+      toast({ title: "Duration Limit", description: `Trips can be planned for 1 to 15 days (you selected ${computedDays || 0} days).`, variant: "destructive" });
+      return;
+    }
+
+    if (!formData?.budget) {
+      toast({ title: "Missing Budget", description: "Please select a budget tier.", variant: "destructive" });
+      return;
+    }
+
+    if (!formData?.traveler) {
+      toast({ title: "Missing Travelers", description: "Please select who is traveling.", variant: "destructive" });
       return;
     }
 
     setLoading(true);
     try {
-      const fullLocationName = formData.location.display_name || formData.location.name || formData.location;
+      const fullLocationName = locationText;
       const cleanLocationName = fullLocationName.split(',')[0].trim();
 
-      const tripData = await generateTripPlan(cleanLocationName, formData.noOfDays, formData.budget, formData.traveler);
+      const tripData = await generateTripPlan(cleanLocationName, computedDays, formData.budget, formData.traveler);
 
       if (!tripData || !Array.isArray(tripData.hotels)) throw new Error("AI generation failed. Please try again.");
 
@@ -76,7 +111,7 @@ function CreateTrip() {
       const saveResponse = await api.post('/trips', {
         destination: fullLocationName,
         tripData: tripData,
-        duration: formData.noOfDays,
+        duration: computedDays,
         budget: formData.budget,
         price: isOrganiser ? (formData.price || 0) : 0,
         isPublic: isOrganiser && Boolean(formData.requestOrganiser),
@@ -232,7 +267,11 @@ function CreateTrip() {
                 <div className="space-y-10 relative z-10">
                   <div className="flex flex-col gap-2">
                     <span className="text-[10px] font-black text-gray-500 uppercase tracking-widest">Destination</span>
-                    <span className="text-[14px] font-bold text-white truncate max-w-full italic">{formData.location?.display_name?.split(',')[0] || formData.location?.name || 'Destination not set'}</span>
+                    <span className="text-[14px] font-bold text-white truncate max-w-full italic">
+                      {typeof formData.location === 'string'
+                        ? (formData.location.trim() || 'Destination not set')
+                        : (formData.location?.display_name?.split(',')[0] || formData.location?.name || 'Destination not set')}
+                    </span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-8">

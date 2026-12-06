@@ -23,6 +23,7 @@ import notificationRoutes from "./routes/notifications.js";
 import messageRoutes from "./routes/messages.js";
 import organiserRoutes from "./routes/organiser.js";
 import contactRoutes from "./routes/contact.js";
+import reviewRoutes from "./routes/reviews.js";
 import Message from "./models/Message.js";
 import Booking from "./models/Booking.js";
 import Trip from "./models/Trip.js";
@@ -51,7 +52,7 @@ const io = new Server(httpServer, {
 app.set('io', io);
 
 // Middleware
-app.use(express.json());
+app.use(express.json({ limit: "5mb" }));
 
 // CORS Configuration for Sessions
 app.use(cors({
@@ -97,6 +98,7 @@ app.use("/api/notifications", notificationRoutes);
 app.use("/api/messages", messageRoutes);
 app.use("/api/organiser", organiserRoutes);
 app.use("/api/contact", contactRoutes);
+app.use("/api/reviews", reviewRoutes);
 
 const PORT = process.env.PORT || 5000;
 
