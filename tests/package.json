@@ -5,6 +5,7 @@
   "scripts": {
     "test": "node --test \"client/*.test.mjs\" \"server/*.test.mjs\"",
     "test:client": "node --test \"client/*.test.mjs\"",
-    "test:server": "node --test \"server/*.test.mjs\""
+    "test:server": "node --test \"server/*.test.mjs\"",
+    "test:postman": "node postman/run-postman-collection.mjs"
   }
 }
