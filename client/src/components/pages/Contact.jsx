@@ -1,7 +1,64 @@
-import React from 'react';
-import { Mail, Phone, MapPin, Send, Sparkles } from 'lucide-react';
+import React, { useState } from 'react';
+import { Mail, Phone, MapPin, Send, Loader2 } from 'lucide-react';
+import api from '../../service/api';
+import { useToast } from '../ui/toast';
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const Contact = () => {
+    const { toast } = useToast();
+    const [formData, setFormData] = useState({ name: '', email: '', message: '' });
+    const [sending, setSending] = useState(false);
+
+    const handleChange = (field) => (e) => {
+        setFormData((prev) => ({ ...prev, [field]: e.target.value }));
+    };
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+
+        const name = formData.name.trim();
+        const email = formData.email.trim();
+        const message = formData.message.trim();
+
+        if (!name || !email || !message) {
+            toast({
+                title: "Missing Details",
+                description: "Please fill in your name, email, and message.",
+                variant: "destructive"
+            });
+            return;
+        }
+
+        if (!EMAIL_REGEX.test(email)) {
+            toast({
+                title: "Invalid Email",
+                description: "Please enter a valid email address.",
+                variant: "destructive"
+            });
+            return;
+        }
+
+        setSending(true);
+        try {
+            const res = await api.post('/contact', { name, email, message });
+            toast({
+                title: "Message Sent",
+                description: res.data?.message || "Thanks for reaching out! We'll get back to you soon.",
+                type: "success"
+            });
+            setFormData({ name: '', email: '', message: '' });
+        } catch (err) {
+            toast({
+                title: "Unable to Send",
+                description: err.response?.data?.message || "Something went wrong. Please try again later.",
+                variant: "destructive"
+            });
+        } finally {
+            setSending(false);
+        }
+    };
+
     return (
         <div className="min-h-screen bg-[#050505] text-white selection:bg-white/20 pb-24">
 
@@ -82,13 +139,16 @@ const Contact = () => {
                                 <h3 className="text-[28px] font-urbanist font-bold text-white mb-2 tracking-tight">Send a Message</h3>
                                 <p className="text-gray-500 font-inter text-[14px] mb-10">We'll get back to you as soon as possible.</p>
 
-                                <form className="space-y-6">
+                                <form onSubmit={handleSubmit} className="space-y-6">
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                         <div className="space-y-2">
                                             <label className="block text-[12px] font-inter font-bold uppercase tracking-widest text-gray-500">Name</label>
                                             <input
                                                 type="text"
-                                                className="w-full px-5 py-4 bg-[#050505] rounded-[16px] border border-white/10 focus:border-white/30 focus:ring-1 focus:ring-white/30 outline-hidden transition-all text-white font-inter text-[15px] placeholder-gray-600"
+                                                value={formData.name}
+                                                onChange={handleChange('name')}
+                                                disabled={sending}
+                                                className="w-full px-5 py-4 bg-[#050505] rounded-[16px] border border-white/10 focus:border-white/30 focus:ring-1 focus:ring-white/30 outline-hidden transition-all text-white font-inter text-[15px] placeholder-gray-600 disabled:opacity-50"
                                                 placeholder="Your name"
                                             />
                                         </div>
@@ -96,7 +156,10 @@ const Contact = () => {
                                             <label className="block text-[12px] font-inter font-bold uppercase tracking-widest text-gray-500">Email</label>
                                             <input
                                                 type="email"
-                                                className="w-full px-5 py-4 bg-[#050505] rounded-[16px] border border-white/10 focus:border-white/30 focus:ring-1 focus:ring-white/30 outline-hidden transition-all text-white font-inter text-[15px] placeholder-gray-600"
+                                                value={formData.email}
+                                                onChange={handleChange('email')}
+                                                disabled={sending}
+                                                className="w-full px-5 py-4 bg-[#050505] rounded-[16px] border border-white/10 focus:border-white/30 focus:ring-1 focus:ring-white/30 outline-hidden transition-all text-white font-inter text-[15px] placeholder-gray-600 disabled:opacity-50"
                                                 placeholder="you@example.com"
                                             />
                                         </div>
@@ -106,17 +169,30 @@ const Contact = () => {
                                         <label className="block text-[12px] font-inter font-bold uppercase tracking-widest text-gray-500">Message</label>
                                         <textarea
                                             rows="5"
-                                            className="w-full px-5 py-4 bg-[#050505] rounded-[16px] border border-white/10 focus:border-white/30 focus:ring-1 focus:ring-white/30 outline-hidden transition-all text-white font-inter text-[15px] placeholder-gray-600 resize-none custom-scrollbar"
+                                            value={formData.message}
+                                            onChange={handleChange('message')}
+                                            disabled={sending}
+                                            className="w-full px-5 py-4 bg-[#050505] rounded-[16px] border border-white/10 focus:border-white/30 focus:ring-1 focus:ring-white/30 outline-hidden transition-all text-white font-inter text-[15px] placeholder-gray-600 resize-none custom-scrollbar disabled:opacity-50"
                                             placeholder="How can we help?"
                                         ></textarea>
                                     </div>
 
                                     <button
-                                        type="button"
-                                        className="w-full mt-4 h-14 bg-white text-black font-urbanist font-bold text-[18px] rounded-[16px] hover:bg-gray-200 transition-colors flex items-center justify-center gap-3 group"
+                                        type="submit"
+                                        disabled={sending}
+                                        className="w-full mt-4 h-14 bg-white text-black font-urbanist font-bold text-[18px] rounded-[16px] hover:bg-gray-200 transition-colors flex items-center justify-center gap-3 group disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
                                     >
-                                        Send Message
-                                        <Send className="w-5 h-5 group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform" />
+                                        {sending ? (
+                                            <>
+                                                <Loader2 className="w-5 h-5 animate-spin" />
+                                                Sending...
+                                            </>
+                                        ) : (
+                                            <>
+                                                Send Message
+                                                <Send className="w-5 h-5 group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform" />
+                                            </>
+                                        )}
                                     </button>
                                 </form>
                             </div>

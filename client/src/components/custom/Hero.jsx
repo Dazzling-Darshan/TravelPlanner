@@ -76,7 +76,7 @@ export default function Hero() {
                             Start planning
                         </Button>
 
-                        <Link to="#learn-more" className="w-full sm:w-auto">
+                        <Link to="/about" className="w-full sm:w-auto">
                             <Button
                                 variant="outline"
                                 className="h-14 sm:h-12 w-full px-8 text-white border border-white/30 bg-white/5 backdrop-blur-sm hover:border-white hover:bg-white/10 font-inter font-bold text-[14px] transition-all rounded-sm shadow-none active:scale-95"

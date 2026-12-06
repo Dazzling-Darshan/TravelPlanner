@@ -22,6 +22,7 @@ import userRoutes from "./routes/users.js";
 import notificationRoutes from "./routes/notifications.js";
 import messageRoutes from "./routes/messages.js";
 import organiserRoutes from "./routes/organiser.js";
+import contactRoutes from "./routes/contact.js";
 import Message from "./models/Message.js";
 import Booking from "./models/Booking.js";
 import Trip from "./models/Trip.js";
@@ -95,6 +96,7 @@ app.use("/api/users", userRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/messages", messageRoutes);
 app.use("/api/organiser", organiserRoutes);
+app.use("/api/contact", contactRoutes);
 
 const PORT = process.env.PORT || 5000;
 

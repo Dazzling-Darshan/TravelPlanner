@@ -4,7 +4,7 @@ import { Button } from '../ui/button';
 
 export default function HowItWorks() {
     return (
-        <section className="bg-[#050505] py-24 px-6 text-white relative border-t border-white/5 overflow-hidden">
+        <section id="features" className="bg-[#050505] py-24 px-6 text-white relative border-t border-white/5 overflow-hidden scroll-mt-20">
             <div className="absolute bottom-0 left-0 w-[600px] h-[600px] bg-blue-500/[0.02] rounded-full blur-[100px] pointer-events-none" />
 
             <div className="max-w-7xl mx-auto">
@@ -29,9 +29,9 @@ export default function HowItWorks() {
                                 <h3 className="text-3xl font-bold font-urbanist leading-tight mb-4 tracking-tight">Itineraries built by AI</h3>
                                 <p className="text-gray-400 font-inter text-[15px] leading-relaxed mb-12">Let our cutting-edge algorithm do the thinking and map out your perfect journey.</p>
                             </div>
-                            <div className="flex items-center text-sm font-bold uppercase tracking-widest text-gray-400 hover:text-white cursor-pointer w-fit group">
+                            <Link to={'/explore'} className="flex items-center text-sm font-bold uppercase tracking-widest text-gray-400 hover:text-white cursor-pointer w-fit group">
                                 Discover <ChevronRight className="w-4 h-4 ml-2 group-hover:translate-x-2 transition-transform" />
-                            </div>
+                            </Link>
                         </div>
 
                         {/* Card 2 */}
@@ -43,9 +43,9 @@ export default function HowItWorks() {
                                 <h3 className="text-3xl font-bold font-urbanist leading-tight mb-4 tracking-tight">Hotels appear instantly</h3>
                                 <p className="text-gray-400 font-inter text-[15px] leading-relaxed mb-12">See curated prices and seamlessly book your stay without switching between apps.</p>
                             </div>
-                            <div className="flex items-center text-sm font-bold uppercase tracking-widest text-gray-400 hover:text-white cursor-pointer w-fit group">
+                            <Link to={'/explore'} className="flex items-center text-sm font-bold uppercase tracking-widest text-gray-400 hover:text-white cursor-pointer w-fit group">
                                 Explore <ChevronRight className="w-4 h-4 ml-2 group-hover:translate-x-2 transition-transform" />
-                            </div>
+                            </Link>
                         </div>
 
                     </div>
@@ -63,9 +63,9 @@ export default function HowItWorks() {
                                         Customize Now
                                     </Button>
                                 </Link>
-                                <div className="flex items-center text-sm font-bold uppercase tracking-widest text-gray-400 hover:text-white cursor-pointer group px-2">
+                                <Link to={'/about'} className="flex items-center text-sm font-bold uppercase tracking-widest text-gray-400 hover:text-white cursor-pointer group px-2">
                                     Learn More <ChevronRight className="w-5 h-5 ml-1 group-hover:translate-x-2 transition-transform" />
-                                </div>
+                                </Link>
                             </div>
                         </div>
 

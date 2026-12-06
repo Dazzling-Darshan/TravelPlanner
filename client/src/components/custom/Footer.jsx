@@ -60,9 +60,8 @@ export default function Footer() {
                             <h4 className="font-bold text-[13px] uppercase tracking-widest text-white mb-6 sm:mb-8">Product</h4>
                             <ul className="space-y-4 text-[14px] text-gray-400 font-medium">
                                 <li><Link to="/create-trip" className="hover:text-white transition-colors">Trip Planner</Link></li>
-                                <li><Link to="/dashboard" className="hover:text-white transition-colors">My Trips</Link></li>
+                                <li><Link to="/my-trips" className="hover:text-white transition-colors">My Trips</Link></li>
                                 <li><Link to="/explore" className="hover:text-white transition-colors">Explore</Link></li>
-                                <li><Link to="#" className="hover:text-white transition-colors">Pricing</Link></li>
                             </ul>
                         </div>
 
@@ -71,9 +70,7 @@ export default function Footer() {
                             <h4 className="font-bold text-[13px] uppercase tracking-widest text-white mb-6 sm:mb-8">Company</h4>
                             <ul className="space-y-4 text-[14px] text-gray-400 font-medium">
                                 <li><Link to="/about" className="hover:text-white transition-colors">About Us</Link></li>
-                                <li><Link to="#" className="hover:text-white transition-colors">Careers</Link></li>
-                                <li><Link to="/contact" className="hover:text-white transition-colors">Contact</Link></li>
-                                <li><Link to="#" className="hover:text-white transition-colors">Resources</Link></li>
+                                <li><Link to="/contact" className="hover:text-white transition-colors">Contact</Link></li>             
                             </ul>
                         </div>
 

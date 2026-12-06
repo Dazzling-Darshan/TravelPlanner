@@ -66,7 +66,7 @@ export default function Faq() {
                     <p className="text-gray-300 font-inter text-[15px] mb-8">
                         Reach out to our team anytime
                     </p>
-                    <Link to="#contact">
+                    <Link to="/contact">
                         <Button
                             variant="outline"
                             className="h-10 px-8 text-white border-white bg-transparent hover:bg-white/10 font-inter font-bold text-[13px] rounded-full transition-all"
