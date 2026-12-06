@@ -2,14 +2,15 @@ import React, { useState, useContext } from "react";
 import { AuthContext } from "../context/AuthContext";
 import api from "../service/api";
 import { useNavigate, Link } from "react-router-dom";
-import { Loader2, Mail, Lock, User, Briefcase, ArrowRight } from "lucide-react";
+import { Loader2, Mail, Lock, ArrowRight } from "lucide-react";
+import { loginSchema, validateWithSchema } from "../utils/authValidation";
 
 const Login = () => {
     const [credentials, setCredentials] = useState({
         email: "",
         password: "",
     });
-    const [loginType, setLoginType] = useState("user"); // "user" | "organiser"
+    const [fieldErrors, setFieldErrors] = useState({});
 
     const { user, loading, error, dispatch } = useContext(AuthContext);
     const navigate = useNavigate();
@@ -26,26 +27,27 @@ const Login = () => {
     }, [user, loading, navigate]);
 
     const handleChange = (e) => {
-        setCredentials((prev) => ({ ...prev, [e.target.id]: e.target.value }));
+        const { id, value } = e.target;
+        setCredentials((prev) => ({ ...prev, [id]: value }));
+        if (fieldErrors[id]) {
+            setFieldErrors((prev) => ({ ...prev, [id]: undefined }));
+        }
     };
 
     const handleClick = async (e) => {
         e.preventDefault();
+        const validation = validateWithSchema(loginSchema, credentials);
+        if (!validation.success) {
+            setFieldErrors(validation.fieldErrors);
+            return;
+        }
+        setFieldErrors({});
         dispatch({ type: "LOGIN_START" });
         try {
-            const res = await api.post("/auth/login", credentials);
+            const res = await api.post("/auth/login", validation.data);
             const userRole = res.data.user.role;
-
-            if (loginType === 'organiser') {
-                if (userRole !== 'organiser') {
-                    throw new Error("Access Denied: You are not an organiser.");
-                }
-                dispatch({ type: "LOGIN_SUCCESS", payload: res.data.user });
-                navigate('/organiser');
-            } else {
-                dispatch({ type: "LOGIN_SUCCESS", payload: res.data.user });
-                navigate('/');
-            }
+            dispatch({ type: "LOGIN_SUCCESS", payload: res.data.user });
+            navigate(userRole === 'organiser' ? '/organiser' : '/');
         } catch (err) {
             dispatch({ type: "LOGIN_FAILURE", payload: err.response?.data?.message || err.message });
         }
@@ -118,31 +120,7 @@ const Login = () => {
                     </div>
 
                     <div className="bg-[#0a0a0a] rounded-[20px] border border-white/10 p-4 shadow-2xl relative overflow-hidden">
-                        {/* Role Selection */}
-                        <div className="flex bg-[#050505] p-1 rounded-[10px] border border-white/5 mb-3">
-                            <button
-                                onClick={() => setLoginType("user")}
-                                className={`flex-1 py-1.5 rounded-[8px] text-[13px] font-inter font-bold transition-all duration-300 flex items-center justify-center gap-2 ${loginType === "user"
-                                    ? "bg-white text-black shadow-md"
-                                    : "text-gray-500 hover:text-white"
-                                    }`}
-                            >
-                                <User className="w-3.5 h-3.5" />
-                                Traveler
-                            </button>
-                            <button
-                                onClick={() => setLoginType("organiser")}
-                                className={`flex-1 py-1.5 rounded-[8px] text-[13px] font-inter font-bold transition-all duration-300 flex items-center justify-center gap-2 ${loginType === "organiser"
-                                    ? "bg-emerald-500 text-black shadow-md shadow-emerald-500/20"
-                                    : "text-gray-500 hover:text-white"
-                                    }`}
-                            >
-                                <Briefcase className="w-3.5 h-3.5" />
-                                Organiser
-                            </button>
-                        </div>
-
-                        <form onSubmit={handleClick} className="space-y-3.5">
+                        <form onSubmit={handleClick} noValidate className="space-y-3.5">
                             <div className="space-y-1">
                                 <label className="block text-[10px] font-inter font-bold text-gray-400 uppercase tracking-widest" htmlFor="email">
                                     Email Profile
@@ -152,13 +130,18 @@ const Login = () => {
                                     <input
                                         type="email"
                                         id="email"
+                                        value={credentials.email}
                                         autoComplete="email"
-                                        required
                                         onChange={handleChange}
-                                        className="w-full pl-11 pr-5 py-2.5 bg-[#050505] border border-white/10 rounded-[10px] focus:border-white/30 focus:ring-1 focus:ring-white/30 outline-none transition-all text-white font-inter text-[14px] placeholder-gray-600"
+                                        className={`w-full pl-11 pr-5 py-2.5 bg-[#050505] border rounded-[10px] focus:ring-1 outline-none transition-all text-white font-inter text-[14px] placeholder-gray-600 ${
+                                            fieldErrors.email ? 'border-red-500/60 focus:border-red-500 focus:ring-red-500/30' : 'border-white/10 focus:border-white/30 focus:ring-white/30'
+                                        }`}
                                         placeholder="you@example.com"
                                     />
                                 </div>
+                                {fieldErrors.email && (
+                                    <p className="text-[11px] text-red-400 font-inter pt-0.5">{fieldErrors.email}</p>
+                                )}
                             </div>
 
                             <div className="space-y-1">
@@ -170,13 +153,18 @@ const Login = () => {
                                     <input
                                         type="password"
                                         id="password"
+                                        value={credentials.password}
                                         autoComplete="current-password"
-                                        required
                                         onChange={handleChange}
-                                        className="w-full pl-11 pr-5 py-2.5 bg-[#050505] border border-white/10 rounded-[10px] focus:border-white/30 focus:ring-1 focus:ring-white/30 outline-none transition-all text-white font-inter text-[14px] placeholder-gray-600"
+                                        className={`w-full pl-11 pr-5 py-2.5 bg-[#050505] border rounded-[10px] focus:ring-1 outline-none transition-all text-white font-inter text-[14px] placeholder-gray-600 ${
+                                            fieldErrors.password ? 'border-red-500/60 focus:border-red-500 focus:ring-red-500/30' : 'border-white/10 focus:border-white/30 focus:ring-white/30'
+                                        }`}
                                         placeholder="••••••••"
                                     />
                                 </div>
+                                {fieldErrors.password && (
+                                    <p className="text-[11px] text-red-400 font-inter pt-0.5">{fieldErrors.password}</p>
+                                )}
                             </div>
 
                             {error && (
@@ -188,10 +176,7 @@ const Login = () => {
                             <button
                                 type="submit"
                                 disabled={loading}
-                                className={`w-full mt-1 h-11 font-urbanist text-[16px] font-bold rounded-[10px] transition-all flex items-center justify-center gap-2 group ${loginType === "organiser"
-                                    ? "bg-emerald-500 hover:bg-emerald-400 text-black border border-emerald-400/20"
-                                    : "bg-white hover:bg-gray-200 text-black border border-white/20"
-                                    }`}
+                                className="w-full mt-1 h-11 font-urbanist text-[16px] font-bold rounded-[10px] transition-all flex items-center justify-center gap-2 group bg-white hover:bg-gray-200 text-black border border-white/20 cursor-pointer"
                             >
                                 {loading ? (
                                     <>
@@ -212,7 +197,7 @@ const Login = () => {
                         <div className="text-gray-500 font-inter text-[13px]">
                             Don't have an account?{" "}
                             <Link
-                                to={loginType === 'organiser' ? "/register?role=organiser" : "/register"}
+                                to="/register"
                                 className="text-white font-bold hover:text-gray-300 transition-colors border-b border-white/30 hover:border-white pb-0.5"
                             >
                                 Sign Up

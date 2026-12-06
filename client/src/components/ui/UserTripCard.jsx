@@ -1,13 +1,14 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Eye, Calendar, User } from 'lucide-react';
+import { Eye, Calendar, Users, Clock, Star } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../ui/toast';
 import api from '../../service/api';
 import PaymentModal from '../PaymentModal';
 import { calculateTokenAmount } from '../../utils/tokenCalculator';
+import { getSpotInfo, getCountdownInfo } from '../../utils/tripAvailability';
 
-const UserTripCard = ({ trip, isJoined, bookingStatus }) => {
+const UserTripCard = ({ trip, isJoined, bookingStatus, paymentStatus }) => {
     const navigate = useNavigate();
     const { user } = useAuth();
     const toast = useToast();
@@ -16,8 +17,11 @@ const UserTripCard = ({ trip, isJoined, bookingStatus }) => {
     const [localStatus, setLocalStatus] = React.useState(null);
 
     const tokenInfo = React.useMemo(() => calculateTokenAmount(trip), [trip]);
+    const spotInfo = React.useMemo(() => getSpotInfo(trip), [trip]);
+    const countdown = React.useMemo(() => getCountdownInfo(trip.startDate, trip.endDate), [trip.startDate, trip.endDate]);
     const effectiveJoined = isJoined || localStatus !== null;
     const effectiveStatus = localStatus || bookingStatus;
+    const isRejectedOrRefunded = effectiveStatus === 'rejected' || effectiveStatus === 'revoked' || paymentStatus === 'refunded';
 
     // Explicit Ownership Check
     const isOwner = React.useMemo(() => {
@@ -86,6 +90,22 @@ const UserTripCard = ({ trip, isJoined, bookingStatus }) => {
                     onError={handleImageError}
                 />
 
+                {/* Countdown Badge */}
+                {countdown && (
+                    <div className={`absolute top-3 left-3 px-2.5 py-1 backdrop-blur-md rounded-full text-[9px] sm:text-[10px] font-urbanist font-bold tracking-wide z-20 flex items-center gap-1 border ${
+                        countdown.state === 'today' || countdown.state === 'soon'
+                            ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                            : countdown.state === 'ongoing'
+                                ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                                : countdown.state === 'completed'
+                                    ? 'bg-white/10 border-white/20 text-gray-300'
+                                    : 'bg-black/60 border-white/15 text-white'
+                    }`}>
+                        <Clock className="w-2.5 h-2.5 shrink-0" />
+                        {countdown.label}
+                    </div>
+                )}
+
                 {/* Duration Badge */}
                 <div className="absolute top-3 right-3 px-3 py-1.5 bg-black/50 backdrop-blur-md rounded-full text-[10px] sm:text-[11px] font-urbanist font-bold shadow-sm tracking-wide text-white z-20">
                     {trip.duration || trip.tripData?.duration || 3} Days
@@ -95,6 +115,15 @@ const UserTripCard = ({ trip, isJoined, bookingStatus }) => {
                 {trip.status === 'approved' && (
                     <div className="absolute bottom-3 left-3 px-3 py-1 bg-white/10 backdrop-blur-md border border-white/20 rounded-md text-[9px] sm:text-[10px] font-urbanist font-bold text-white uppercase tracking-widest z-20">
                         Verified
+                    </div>
+                )}
+
+                {/* Organiser Rating Badge */}
+                {trip.organiserRating?.count > 0 && (
+                    <div className="absolute bottom-3 right-3 px-2.5 py-1 bg-black/70 backdrop-blur-md border border-amber-500/30 rounded-md text-[10px] font-urbanist font-bold text-amber-300 z-20 flex items-center gap-1">
+                        <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                        <span>{trip.organiserRating.avg}</span>
+                        <span className="text-gray-400 font-inter font-normal">({trip.organiserRating.count})</span>
                     </div>
                 )}
             </div>
@@ -114,6 +143,37 @@ const UserTripCard = ({ trip, isJoined, bookingStatus }) => {
                 <p className='text-[13px] sm:text-[14px] text-gray-400 font-inter leading-relaxed line-clamp-2'>
                     {trip.tripData?.itinerary?.[0]?.theme || `Exploring the wonders of ${trip.destination}`}
                 </p>
+            </div>
+
+            {/* Spot Availability Bar */}
+            <div className="mb-4">
+                <div className="flex items-center justify-between text-[10px] font-inter font-bold mb-1.5">
+                    <span className="text-gray-400 flex items-center gap-1">
+                        <Users className="w-3 h-3" />
+                        Availability
+                    </span>
+                    <span className={
+                        spotInfo.isFull
+                            ? 'text-red-400'
+                            : spotInfo.isLow
+                                ? 'text-amber-400'
+                                : 'text-emerald-400'
+                    }>
+                        {spotInfo.isFull ? 'Trip Full' : `${spotInfo.spotsLeft} of ${spotInfo.capacity} spots left`}
+                    </span>
+                </div>
+                <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
+                    <div
+                        className={`h-full rounded-full transition-all duration-500 ${
+                            spotInfo.isFull
+                                ? 'bg-red-500'
+                                : spotInfo.isLow
+                                    ? 'bg-amber-400'
+                                    : 'bg-emerald-500'
+                        }`}
+                        style={{ width: `${Math.max(spotInfo.percentFilled, spotInfo.taken > 0 ? 8 : 0)}%` }}
+                    />
+                </div>
             </div>
 
             {/* Bottom Section */}
@@ -162,20 +222,36 @@ const UserTripCard = ({ trip, isJoined, bookingStatus }) => {
                             )}
 
                             <button
-                                onClick={!effectiveJoined ? handleJoinClick : undefined}
-                                disabled={joining}
+                                onClick={!effectiveJoined && !spotInfo.isFull ? handleJoinClick : undefined}
+                                disabled={joining || (!effectiveJoined && spotInfo.isFull)}
                                 className={`px-4 sm:px-5 h-9 sm:h-10 rounded-lg text-[12px] sm:text-[13px] font-inter font-bold transition-all flex items-center justify-center gap-1.5 min-w-[80px] sm:min-w-[100px]
-                                        ${effectiveJoined
-                                        ? 'bg-transparent border border-white/20 text-white cursor-default'
-                                        : 'bg-white text-black hover:bg-gray-200 shadow-lg active:scale-95'}`}
+                                        ${isRejectedOrRefunded
+                                        ? 'bg-sky-500/10 border border-sky-500/30 text-sky-400 cursor-default'
+                                        : effectiveJoined
+                                            ? 'bg-transparent border border-white/20 text-white cursor-default'
+                                            : spotInfo.isFull
+                                                ? 'bg-white/5 border border-white/10 text-gray-500 cursor-not-allowed'
+                                                : 'bg-white text-black hover:bg-gray-200 shadow-lg active:scale-95'}`}
                             >
                                 {joining ? (
                                     <div className="w-3.5 h-3.5 border-2 border-black border-t-transparent rounded-full animate-spin"></div>
                                 ) : effectiveJoined ? (
                                     <div className='flex items-center gap-1.5'>
-                                        <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></div>
-                                        {effectiveStatus === 'approved' ? 'Joined' : 'Requested'}
+                                        <div className={`w-1.5 h-1.5 rounded-full ${
+                                            effectiveStatus === 'approved'
+                                                ? 'bg-emerald-500 animate-pulse'
+                                                : isRejectedOrRefunded
+                                                    ? 'bg-sky-400'
+                                                    : 'bg-amber-400 animate-pulse'
+                                        }`}></div>
+                                        {effectiveStatus === 'approved'
+                                            ? 'Joined'
+                                            : isRejectedOrRefunded
+                                                ? 'Rejected • Refunded'
+                                                : 'Requested'}
                                     </div>
+                                ) : spotInfo.isFull ? (
+                                    'Trip Full'
                                 ) : (
                                     `Join • ₹${tokenInfo.formattedAmount}`
                                 )}

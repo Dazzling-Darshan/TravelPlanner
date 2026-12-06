@@ -153,11 +153,11 @@ function Header() {
                     {/* Right Side - Desktop / Auth Buttons */}
                     <div className="hidden md:flex items-center gap-3">
                         {/* Simple Chat Button */}
-                        <Link to="/chat">
+                        {/* <Link to="/chat">
                             <Button size="sm" variant="outline" className="h-9 px-5 font-semibold text-white bg-transparent border border-white hover:bg-white hover:text-black rounded-full transition-all duration-300">
                                 Chat
                             </Button>
-                        </Link>
+                        </Link> */}
 
                         {/* User Actions */}
                         {user?.role === 'organiser' && (

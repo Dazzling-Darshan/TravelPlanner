@@ -85,6 +85,7 @@ const Explore = () => {
                                     trip={trip}
                                     isJoined={!!booking}
                                     bookingStatus={booking?.status}
+                                    paymentStatus={booking?.paymentStatus}
                                 />
                             );
                         })}

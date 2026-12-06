@@ -44,6 +44,7 @@ const TripFilters = ({ filters, setFilters }) => {
                     name="minDays"
                     placeholder="Min Days"
                     value={filters.minDays}
+                    min={0}
                     onChange={handleChange}
                     className="flex-1 px-4 py-3 bg-white/5 border border-white/10 rounded-xl focus:outline-none focus:border-white/30 text-white font-inter text-[14px] placeholder:text-gray-500 min-w-0"
                 />
@@ -52,6 +53,7 @@ const TripFilters = ({ filters, setFilters }) => {
                     type="number"
                     name="maxDays"
                     placeholder="Max Days"
+                    min={0}
                     value={filters.maxDays}
                     onChange={handleChange}
                     className="flex-1 px-4 py-3 bg-white/5 border border-white/10 rounded-xl focus:outline-none focus:border-white/30 text-white font-inter text-[14px] placeholder:text-gray-500 min-w-0"

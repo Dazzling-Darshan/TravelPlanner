@@ -23,11 +23,18 @@ const BookingSchema = new mongoose.Schema({
     hotelAddress: { type: String },
     price: { type: String },
     tokenAmount: { type: Number, default: 0 },
+    totalAmount: { type: Number, default: 0 },
     paymentStatus: {
         type: String,
         enum: ["paid", "pending", "refunded"],
         default: "paid",
     },
+    balanceStatus: {
+        type: String,
+        enum: ["unpaid", "paid", "not_applicable"],
+        default: "unpaid",
+    },
+    balancePaidAt: { type: Date, default: null },
     userName: { type: String },
     userEmail: { type: String },
     status: {

@@ -2,8 +2,10 @@ import React, { useEffect, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import api from '../service/api'
 import { Link } from 'react-router-dom'
-import { Calendar, Trash2, MapPin } from 'lucide-react'
+import { Calendar, Trash2, MapPin, Clock } from 'lucide-react'
 import { getTripThumbnail, handleThumbnailError } from '../utils/tripImage'
+import { getCountdownInfo } from '../utils/tripAvailability'
+import { getPaymentLedger } from '../utils/paymentLedger'
 
 function MyTrips() {
     const { user } = useAuth()
@@ -107,11 +109,21 @@ function MyTrips() {
                                                 className='h-full w-full object-cover transition-transform duration-1000 group-hover/card:scale-105'
                                                 onError={(e) => handleThumbnailError(e, trip)}
                                             />
-                                            {/* Status Badge */}
-                                            <div className='absolute bottom-2 left-2 z-20 flex items-center gap-1.5'>
+                                            {/* Status & Countdown Badges */}
+                                            <div className='absolute bottom-2 left-2 z-20 flex flex-wrap items-center gap-1.5'>
                                                 <span className={`px-2.5 py-1 rounded-md text-[9px] font-urbanist font-bold uppercase tracking-widest ${trip.isPublic ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30' : 'bg-white/10 text-gray-300 border border-white/20'}`}>
                                                     {trip.isPublic ? 'Public' : 'Private'}
                                                 </span>
+                                                {(() => {
+                                                    const cd = getCountdownInfo(trip.startDate, trip.endDate);
+                                                    if (!cd) return null;
+                                                    return (
+                                                        <span className='px-2.5 py-1 rounded-md text-[9px] font-urbanist font-bold uppercase tracking-widest bg-black/70 text-emerald-300 border border-emerald-500/30 flex items-center gap-1'>
+                                                            <Clock className="w-2.5 h-2.5" />
+                                                            {cd.label}
+                                                        </span>
+                                                    );
+                                                })()}
                                             </div>
                                         </div>
 
@@ -213,6 +225,18 @@ function MyTrips() {
                                                         {booking.status}
                                                     </span>
                                                 </div>
+                                                {(() => {
+                                                    const cd = getCountdownInfo(booking.tripId?.startDate, booking.tripId?.endDate);
+                                                    if (!cd) return null;
+                                                    return (
+                                                        <div className='absolute bottom-2 left-2 z-20'>
+                                                            <span className='px-2.5 py-1 rounded-md text-[9px] font-urbanist font-bold uppercase tracking-widest bg-black/70 backdrop-blur-md text-emerald-300 border border-emerald-500/30 flex items-center gap-1'>
+                                                                <Clock className="w-2.5 h-2.5" />
+                                                                {cd.label}
+                                                            </span>
+                                                        </div>
+                                                    );
+                                                })()}
                                             </div>
 
                                             <div className='flex-1 flex flex-col'>
@@ -224,12 +248,49 @@ function MyTrips() {
                                                     <span className="truncate">{booking.destination}</span>
                                                 </div>
 
-                                                {booking.tokenAmount ? (
-                                                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-500/10 border border-emerald-500/20 rounded text-[10px] text-emerald-400 font-inter font-bold mb-3 w-fit">
-                                                        <span>Token Paid:</span>
-                                                        <span>₹{Number(booking.tokenAmount).toLocaleString('en-IN')}</span>
-                                                    </div>
-                                                ) : null}
+                                                {(() => {
+                                                    const ledger = getPaymentLedger(booking, booking.tripId);
+                                                    if (!ledger.tokenPaid && !ledger.isFixedPrice) return null;
+
+                                                    if (ledger.isRefunded) {
+                                                        return (
+                                                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-sky-500/10 border border-sky-500/20 rounded text-[10px] text-sky-400 font-inter font-bold mb-3 w-fit">
+                                                                <span>Token Refunded:</span>
+                                                                <span>₹{ledger.tokenPaid.toLocaleString('en-IN')}</span>
+                                                            </div>
+                                                        );
+                                                    }
+
+                                                    return (
+                                                        <div className="p-2.5 bg-white/[0.03] border border-white/10 rounded-lg space-y-1.5 mb-3 text-[10px] font-inter">
+                                                            <div className="flex items-center justify-between">
+                                                                <span className="text-gray-400">Token Paid</span>
+                                                                <span className="text-emerald-400 font-bold">₹{ledger.tokenPaid.toLocaleString('en-IN')}</span>
+                                                            </div>
+                                                            {ledger.isFixedPrice ? (
+                                                                <>
+                                                                    <div className="flex items-center justify-between">
+                                                                        <span className="text-gray-500">Package Total</span>
+                                                                        <span className="text-gray-300 font-medium">₹{ledger.totalPackage.toLocaleString('en-IN')}</span>
+                                                                    </div>
+                                                                    <div className="flex items-center justify-between pt-1 border-t border-white/5">
+                                                                        <span className="text-gray-400">Remaining</span>
+                                                                        {ledger.isBalancePaid ? (
+                                                                            <span className="text-emerald-400 font-bold">Settled ✓</span>
+                                                                        ) : (
+                                                                            <span className="text-amber-400 font-bold">₹{ledger.remainingBalance.toLocaleString('en-IN')} Due</span>
+                                                                        )}
+                                                                    </div>
+                                                                </>
+                                                            ) : (
+                                                                <div className="flex items-center justify-between pt-1 border-t border-white/5">
+                                                                    <span className="text-gray-500">Remaining</span>
+                                                                    <span className="text-gray-400 font-medium">Variable / On Trip</span>
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })()}
 
                                                 <div className='mt-auto space-y-2 pt-3 border-t border-white/10'>
                                                     {booking.status === 'approved' && (
@@ -250,7 +311,7 @@ function MyTrips() {
                                                         }}
                                                         className='w-full h-9 flex items-center justify-center bg-transparent border border-white/10 hover:bg-white/10 text-gray-400 hover:text-white rounded-lg text-[12px] font-inter font-bold transition-colors'
                                                     >
-                                                        Cancel Request
+                                                        {booking.status === 'rejected' || booking.status === 'revoked' ? 'Remove from List' : 'Cancel Request'}
                                                     </button>
                                                 </div>
                                             </div>

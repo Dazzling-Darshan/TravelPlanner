@@ -32,7 +32,18 @@ router.get("/me", async (req, res) => {
                 role: user.role,
                 isVerified: user.isVerified
             };
-            return res.status(200).json({ user: { id: user._id, username: user.username, role: user.role, isVerified: user.isVerified } });
+            return res.status(200).json({
+                user: {
+                    id: user._id,
+                    username: user.username,
+                    email: user.email,
+                    bio: user.bio || "",
+                    phone: user.phone || "",
+                    avatar: user.avatar || "",
+                    role: user.role,
+                    isVerified: user.isVerified
+                }
+            });
         } catch (err) {
             return res.status(500).json({ message: "Server Error" });
         }
@@ -141,7 +152,16 @@ router.post("/login", async (req, res) => {
 
         res.status(200).json({
             message: "Login successful",
-            user: { id: user._id, username: user.username, role: user.role, isVerified: user.isVerified }
+            user: {
+                id: user._id,
+                username: user.username,
+                email: user.email,
+                bio: user.bio || "",
+                phone: user.phone || "",
+                avatar: user.avatar || "",
+                role: user.role,
+                isVerified: user.isVerified
+            }
         });
 
     } catch (err) {

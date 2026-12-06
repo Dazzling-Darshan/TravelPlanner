@@ -21,7 +21,23 @@ export function calculateTokenAmount(trip) {
     };
   }
 
+  const customToken = Number(trip.tokenAmount || 0);
   const fixedPrice = Number(trip.price || 0);
+
+  // 0. Explicit Custom Token Override set by Organiser
+  if (customToken > 0) {
+    return {
+      amount: customToken,
+      formattedAmount: customToken.toLocaleString('en-IN'),
+      label: 'Organiser Set Token Deposit',
+      detail: fixedPrice > 0
+        ? `Fixed deposit set by organiser for ₹${fixedPrice.toLocaleString('en-IN')} package`
+        : 'Fixed seat commitment deposit set by organiser',
+      fullPrice: fixedPrice > 0 ? fixedPrice.toLocaleString('en-IN') : null,
+      isOrganiserFixed: fixedPrice > 0,
+      isCustomToken: true
+    };
+  }
 
   // 1. Smart Rule: 10% of Organiser fixed package price
   if (fixedPrice > 0) {

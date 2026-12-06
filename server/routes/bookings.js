@@ -61,11 +61,14 @@ router.post("/join", verifyToken, async (req, res) => {
             return res.status(401).json({ message: "[SERVER] Session invalid: User not found in DB" });
         }
 
-        // Calculate tiered token amount with Smart Rule for Organiser Trips
+        // Calculate tiered token amount with Custom Override or Smart Rule for Organiser Trips
         let tokenAmount = 2000;
         if (targetTrip) {
+            const customToken = Number(targetTrip.tokenAmount || 0);
             const fixedPrice = Number(targetTrip.price || 0);
-            if (fixedPrice > 0) {
+            if (customToken > 0) {
+                tokenAmount = customToken;
+            } else if (fixedPrice > 0) {
                 // Smart Rule: 10% of Organiser fixed package price, rounded to nearest 50, minimum 500
                 tokenAmount = Math.max(500, Math.round((fixedPrice * 0.1) / 50) * 50);
             } else {
@@ -86,6 +89,8 @@ router.post("/join", verifyToken, async (req, res) => {
             ? `₹${Number(targetTrip.price).toLocaleString('en-IN')} (Token: ₹${tokenAmount.toLocaleString('en-IN')})`
             : `₹${tokenAmount.toLocaleString('en-IN')} (Token)`;
 
+        const totalAmount = targetTrip?.price > 0 ? Number(targetTrip.price) : 0;
+
         const newBooking = new Booking({
             userId: req.user.id,
             destination,
@@ -96,7 +101,9 @@ router.post("/join", verifyToken, async (req, res) => {
             hotelAddress,
             price: price || priceLabel,
             tokenAmount,
+            totalAmount,
             paymentStatus: "paid",
+            balanceStatus: totalAmount > 0 ? "unpaid" : "not_applicable",
             userName: currentUser.username,
             userEmail: currentUser.email,
             status: "pending" // Default

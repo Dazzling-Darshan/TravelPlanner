@@ -11,6 +11,7 @@ import api from '../service/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/ui/toast';
 import { getTripThumbnail, handleThumbnailError } from '../utils/tripImage';
+import { getPaymentLedger } from '../utils/paymentLedger';
 
 const OrganiserDashboard = () => {
     const { user } = useAuth();
@@ -30,6 +31,7 @@ const OrganiserDashboard = () => {
         duration: '',
         capacity: '',
         price: '',
+        tokenAmount: '',
         terms: '',
         packageNotes: '',
         isBooked: false,
@@ -76,6 +78,20 @@ const OrganiserDashboard = () => {
             fetchOrganiserData();
         } catch (err) {
             toast({ title: "Error", description: err.response?.data?.message || "Failed to update request", variant: "destructive" });
+        }
+    };
+
+    const handleBalanceAction = async (requestId, balanceStatus) => {
+        try {
+            await api.put(`/organiser/requests/${requestId}/balance`, { balanceStatus });
+            toast({
+                title: balanceStatus === 'paid' ? "Balance Settled" : "Balance Reverted",
+                description: balanceStatus === 'paid' ? "Remaining balance marked as paid." : "Remaining balance marked as unpaid.",
+                type: "success"
+            });
+            fetchOrganiserData();
+        } catch (err) {
+            toast({ title: "Error", description: err.response?.data?.message || "Failed to update balance status", variant: "destructive" });
         }
     };
 
@@ -147,6 +163,7 @@ const OrganiserDashboard = () => {
             duration: trip.duration || initialItinerary.length || 1,
             capacity: trip.capacity || 10,
             price: trip.price || 0,
+            tokenAmount: trip.tokenAmount || '',
             terms: trip.terms || "",
             packageNotes: trip.packageNotes || "",
             isBooked: trip.isBooked || false,
@@ -255,7 +272,11 @@ const OrganiserDashboard = () => {
             setEditingTrip(null);
             fetchOrganiserData();
         } catch (err) {
-            toast({ title: "Error", description: err.response?.data?.message || "Failed to update trip", variant: "destructive" });
+            toast({
+                title: "Error",
+                description: err.response?.data?.message || err.response?.data?.error || "Failed to update trip",
+                variant: "destructive"
+            });
         }
     };
 
@@ -404,8 +425,12 @@ const OrganiserDashboard = () => {
                                                     <div>
                                                         <h4 className="text-[13px] font-bold text-white">{req.userId?.username}</h4>
                                                         <p className="text-[9px] font-black text-gray-600 uppercase tracking-widest mt-0.5">TARGET: {req.tripId?.destination}</p>
-                                                        <p className="text-[9px] font-black text-emerald-400 uppercase tracking-widest mt-0.5">
-                                                            TOKEN DEPOSIT: ₹{req.tokenAmount ? req.tokenAmount.toLocaleString('en-IN') : '2,000'} (PAID)
+                                                        <p className={`text-[9px] font-black uppercase tracking-widest mt-0.5 ${
+                                                            req.paymentStatus === 'refunded' || req.status === 'rejected' || req.status === 'revoked'
+                                                                ? 'text-sky-400'
+                                                                : 'text-emerald-400'
+                                                        }`}>
+                                                            TOKEN DEPOSIT: ₹{req.tokenAmount ? req.tokenAmount.toLocaleString('en-IN') : '2,000'} ({req.paymentStatus === 'refunded' || req.status === 'rejected' || req.status === 'revoked' ? 'REFUNDED' : 'PAID'})
                                                         </p>
                                                     </div>
                                                 </div>
@@ -518,13 +543,15 @@ const OrganiserDashboard = () => {
                                     <thead className="bg-white/[0.03]">
                                         <tr>
                                             <th className="px-8 py-4 text-[9px] font-black text-gray-500 uppercase tracking-[0.2em]">NODE IDENTITY</th>
-                                            <th className="px-8 py-4 text-[9px] font-black text-gray-500 uppercase tracking-[0.2em]">DESTINATION</th>
+                                            <th className="px-8 py-4 text-[9px] font-black text-gray-500 uppercase tracking-[0.2em]">DESTINATION & LEDGER</th>
                                             <th className="px-8 py-4 text-[9px] font-black text-gray-500 uppercase tracking-[0.2em]">STATUS</th>
                                             <th className="px-8 py-4 text-[9px] font-black text-gray-500 uppercase tracking-[0.2em] text-right">EXECUTION</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-white/5">
-                                        {requests.map((req) => (
+                                        {requests.map((req) => {
+                                            const ledger = getPaymentLedger(req, req.tripId);
+                                            return (
                                             <tr key={req._id} className="hover:bg-white/[0.02] transition-colors">
                                                 <td className="px-8 py-6">
                                                     <div className="flex items-center gap-4">
@@ -536,12 +563,25 @@ const OrganiserDashboard = () => {
                                                 </td>
                                                 <td className="px-8 py-6">
                                                     <div className="text-[11px] font-black uppercase tracking-wider">{req.tripId?.destination}</div>
-                                                    <div className="text-[9px] font-black text-emerald-400 uppercase tracking-widest mt-1">
-                                                        Token: ₹{req.tokenAmount ? req.tokenAmount.toLocaleString('en-IN') : '2,000'} (Paid)
+                                                    <div className={`text-[9px] font-black uppercase tracking-widest mt-1 ${
+                                                        ledger.isRefunded ? 'text-sky-400' : 'text-emerald-400'
+                                                    }`}>
+                                                        Token: ₹{(ledger.tokenPaid || 2000).toLocaleString('en-IN')} ({ledger.isRefunded ? 'Refunded' : 'Paid'})
                                                     </div>
+                                                    {!ledger.isRefunded && ledger.isFixedPrice && (
+                                                        <div className={`text-[9px] font-black uppercase tracking-widest mt-0.5 ${
+                                                            ledger.isBalancePaid ? 'text-emerald-400' : 'text-amber-400'
+                                                        }`}>
+                                                            Balance: ₹{ledger.remainingBalance.toLocaleString('en-IN')} ({ledger.isBalancePaid ? 'Settled' : 'Due'})
+                                                        </div>
+                                                    )}
                                                 </td>
                                                 <td className="px-8 py-6 text-[9px] font-black uppercase tracking-widest">
-                                                    <span className={req.status === 'approved' ? 'text-emerald-500' : 'text-amber-500'}>{req.status}</span>
+                                                    <span className={
+                                                        req.status === 'approved' ? 'text-emerald-500' :
+                                                        req.status === 'rejected' || req.status === 'revoked' ? 'text-red-400' :
+                                                        'text-amber-500'
+                                                    }>{req.status}</span>
                                                 </td>
                                                 <td className="px-8 py-6 text-right">
                                                     {req.status === 'pending' ? (
@@ -549,12 +589,43 @@ const OrganiserDashboard = () => {
                                                             <button onClick={() => handleRequestAction(req._id, 'approved')} className="h-8 px-5 bg-white text-black text-[9px] font-black uppercase tracking-widest rounded-sm">AUTHORIZE</button>
                                                             <button onClick={() => handleRequestAction(req._id, 'rejected')} className="h-8 px-5 bg-transparent border border-white/10 text-gray-500 text-[9px] font-black uppercase tracking-widest rounded-sm">REJECT</button>
                                                         </div>
+                                                    ) : req.status === 'approved' ? (
+                                                        <div className="flex items-center justify-end gap-2 flex-wrap">
+                                                            {ledger.isFixedPrice && !ledger.isBalancePaid && (
+                                                                <>
+                                                                    <button
+                                                                        onClick={() => handleBalanceAction(req._id, 'paid')}
+                                                                        className="h-8 px-3 bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500 hover:text-black text-[9px] font-black uppercase tracking-widest rounded-sm transition-all"
+                                                                    >
+                                                                        Mark Paid
+                                                                    </button>
+                                                                    <button
+                                                                        onClick={() => navigate(`/chat?tripId=${req.tripId._id}&dm=${req.userId?._id}`)}
+                                                                        className="h-8 px-3 bg-white/5 border border-white/10 text-gray-300 hover:text-white text-[9px] font-black uppercase tracking-widest rounded-sm transition-all"
+                                                                        title="Remind in Private DM"
+                                                                    >
+                                                                        DM
+                                                                    </button>
+                                                                </>
+                                                            )}
+                                                            {ledger.isFixedPrice && ledger.isBalancePaid && req.balanceStatus === 'paid' && (
+                                                                <button
+                                                                    onClick={() => handleBalanceAction(req._id, 'unpaid')}
+                                                                    className="h-8 px-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[9px] font-black uppercase tracking-widest rounded-sm"
+                                                                    title="Click to revert to unpaid"
+                                                                >
+                                                                    Settled ✓
+                                                                </button>
+                                                            )}
+                                                            <button onClick={() => handleRequestAction(req._id, 'revoked')} className="h-8 px-3 text-[9px] font-black text-red-500 uppercase tracking-widest hover:text-red-400">PURGE</button>
+                                                        </div>
                                                     ) : (
-                                                        <button onClick={() => handleRequestAction(req._id, 'revoked')} className="text-[9px] font-black text-red-500 uppercase tracking-widest hover:text-red-400">PURGE</button>
+                                                        <span className="text-[9px] font-black text-sky-400 uppercase tracking-widest">Token Refunded</span>
                                                     )}
                                                 </td>
                                             </tr>
-                                        ))}
+                                            );
+                                        })}
                                     </tbody>
                                 </table>
                             </div>
@@ -656,10 +727,24 @@ const OrganiserDashboard = () => {
                                                     <label className="text-[9px] font-black text-gray-500 uppercase tracking-widest">Full Trip Price (₹)</label>
                                                     <input
                                                         type="number"
+                                                        min="0"
                                                         value={editForm.price}
                                                         onChange={(e) => setEditForm({ ...editForm, price: e.target.value })}
                                                         className="w-full h-11 bg-white/5 border border-white/10 rounded-sm px-4 text-xs font-bold text-white outline-none focus:border-white/30"
                                                         placeholder="e.g. 15000"
+                                                    />
+                                                </div>
+                                                <div className="space-y-2">
+                                                    <label className="text-[9px] font-black text-gray-500 uppercase tracking-widest">
+                                                        Custom Token Amount (₹, Optional)
+                                                    </label>
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        value={editForm.tokenAmount}
+                                                        onChange={(e) => setEditForm({ ...editForm, tokenAmount: e.target.value })}
+                                                        className="w-full h-11 bg-white/5 border border-white/10 rounded-sm px-4 text-xs font-bold text-white outline-none focus:border-white/30"
+                                                        placeholder="Leave blank for auto (10% / tier)"
                                                     />
                                                 </div>
                                                 <div className="space-y-2">

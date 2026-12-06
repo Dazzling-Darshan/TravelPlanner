@@ -3,6 +3,7 @@ import api from "../service/api";
 import { useNavigate, Link, useSearchParams } from "react-router-dom";
 import { AuthContext } from "../context/AuthContext";
 import { Loader2, UserPlus, CheckCircle2, Mail, Lock, User, Briefcase, ArrowRight } from "lucide-react";
+import { registerSchema, validateWithSchema } from "../utils/authValidation";
 
 const Register = () => {
     const { user, loading: authLoading } = useContext(AuthContext);
@@ -17,6 +18,7 @@ const Register = () => {
 
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
+    const [fieldErrors, setFieldErrors] = useState({});
     const [success, setSuccess] = useState(null);
     const navigate = useNavigate();
 
@@ -32,19 +34,27 @@ const Register = () => {
     }, [user, authLoading, navigate]);
 
     const handleChange = (e) => {
-        setCredentials((prev) => ({ ...prev, [e.target.id]: e.target.value }));
+        const { id, value } = e.target;
+        setCredentials((prev) => ({ ...prev, [id]: value }));
+        if (fieldErrors[id]) {
+            setFieldErrors((prev) => ({ ...prev, [id]: undefined }));
+        }
     };
 
     const handleClick = async (e) => {
         e.preventDefault();
-        setLoading(true);
         setError(null);
         setSuccess(null);
+
+        const validation = validateWithSchema(registerSchema, { ...credentials, role });
+        if (!validation.success) {
+            setFieldErrors(validation.fieldErrors);
+            return;
+        }
+        setFieldErrors({});
+        setLoading(true);
         try {
-            await api.post("/auth/register", {
-                ...credentials,
-                role: role
-            });
+            await api.post("/auth/register", validation.data);
             setSuccess(`Registration successful! ${role === 'organiser' ? 'Await Organiser approval.' : 'You can now log in.'}`);
             setLoading(false);
         } catch (err) {
@@ -147,7 +157,7 @@ const Register = () => {
                                 </Link>
                             </div>
                         ) : (
-                            <form className="space-y-3.5" autoComplete="off">
+                            <form onSubmit={handleClick} noValidate className="space-y-3.5" autoComplete="off">
                                 <div className="space-y-1">
                                     <label className="block text-[10px] font-inter font-bold text-gray-400 uppercase tracking-widest" htmlFor="username">
                                         Alias / Username
@@ -157,12 +167,18 @@ const Register = () => {
                                         <input
                                             type="text"
                                             id="username"
+                                            value={credentials.username}
                                             onChange={handleChange}
-                                            className="w-full pl-11 pr-5 py-2.5 bg-[#050505] border border-white/10 rounded-[10px] focus:border-white/30 focus:ring-1 focus:ring-white/30 outline-none transition-all text-white font-inter text-[14px] placeholder-gray-600"
+                                            className={`w-full pl-11 pr-5 py-2.5 bg-[#050505] border rounded-[10px] focus:ring-1 outline-none transition-all text-white font-inter text-[14px] placeholder-gray-600 ${
+                                                fieldErrors.username ? 'border-red-500/60 focus:border-red-500 focus:ring-red-500/30' : 'border-white/10 focus:border-white/30 focus:ring-white/30'
+                                            }`}
                                             placeholder="Username"
                                             autoComplete="off"
                                         />
                                     </div>
+                                    {fieldErrors.username && (
+                                        <p className="text-[11px] text-red-400 font-inter pt-0.5">{fieldErrors.username}</p>
+                                    )}
                                 </div>
 
                                 <div className="space-y-1">
@@ -174,12 +190,18 @@ const Register = () => {
                                         <input
                                             type="email"
                                             id="email"
+                                            value={credentials.email}
                                             onChange={handleChange}
-                                            className="w-full pl-11 pr-5 py-2.5 bg-[#050505] border border-white/10 rounded-[10px] focus:border-white/30 focus:ring-1 focus:ring-white/30 outline-none transition-all text-white font-inter text-[14px] placeholder-gray-600"
+                                            className={`w-full pl-11 pr-5 py-2.5 bg-[#050505] border rounded-[10px] focus:ring-1 outline-none transition-all text-white font-inter text-[14px] placeholder-gray-600 ${
+                                                fieldErrors.email ? 'border-red-500/60 focus:border-red-500 focus:ring-red-500/30' : 'border-white/10 focus:border-white/30 focus:ring-white/30'
+                                            }`}
                                             placeholder="you@example.com"
                                             autoComplete="off"
                                         />
                                     </div>
+                                    {fieldErrors.email && (
+                                        <p className="text-[11px] text-red-400 font-inter pt-0.5">{fieldErrors.email}</p>
+                                    )}
                                 </div>
 
                                 <div className="space-y-1">
@@ -191,12 +213,18 @@ const Register = () => {
                                         <input
                                             type="password"
                                             id="password"
+                                            value={credentials.password}
                                             onChange={handleChange}
-                                            className="w-full pl-11 pr-5 py-2.5 bg-[#050505] border border-white/10 rounded-[10px] focus:border-white/30 focus:ring-1 focus:ring-white/30 outline-none transition-all text-white font-inter text-[14px] placeholder-gray-600"
-                                            placeholder="Password"
+                                            className={`w-full pl-11 pr-5 py-2.5 bg-[#050505] border rounded-[10px] focus:ring-1 outline-none transition-all text-white font-inter text-[14px] placeholder-gray-600 ${
+                                                fieldErrors.password ? 'border-red-500/60 focus:border-red-500 focus:ring-red-500/30' : 'border-white/10 focus:border-white/30 focus:ring-white/30'
+                                            }`}
+                                            placeholder="Min 6 chars (letter + number)"
                                             autoComplete="new-password"
                                         />
                                     </div>
+                                    {fieldErrors.password && (
+                                        <p className="text-[11px] text-red-400 font-inter pt-0.5">{fieldErrors.password}</p>
+                                    )}
                                 </div>
 
                                 {error && (
@@ -206,7 +234,7 @@ const Register = () => {
                                 )}
 
                                 <button
-                                    onClick={handleClick}
+                                    type="submit"
                                     disabled={loading}
                                     className={`w-full mt-1 h-11 font-urbanist text-[16px] font-bold rounded-[10px] transition-all flex items-center justify-center gap-2 group ${role === "organiser"
                                         ? "bg-emerald-500 hover:bg-emerald-400 text-black border border-emerald-400/20"

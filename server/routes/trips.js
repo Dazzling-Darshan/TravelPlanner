@@ -4,6 +4,7 @@ import Trip from "../models/Trip.js";
 import User from "../models/User.js";
 import Booking from "../models/Booking.js";
 import Message from "../models/Message.js";
+import Review from "../models/Review.js";
 import Notification from "../models/Notification.js";
 import { verifyToken } from "../middleware/authMiddleware.js";
 
@@ -14,7 +15,7 @@ const router = express.Router();
 // CREATE TRIP
 router.post("/", verifyToken, async (req, res) => {
     try {
-        const { tripData, destination, duration, budget, capacity, price, requestOrganiser, startDate, endDate } = req.body;
+        const { tripData, destination, duration, budget, capacity, price, tokenAmount, requestOrganiser, startDate, endDate } = req.body;
 
         // Fetch fresh user data to enforce role-based privacy rules
         const currentUser = await User.findById(req.user.id);
@@ -31,6 +32,7 @@ router.post("/", verifyToken, async (req, res) => {
             budget,
             capacity: isOrganiser ? (capacity || 10) : 1,
             price: isOrganiser ? (price || 0) : 0,
+            tokenAmount: isOrganiser ? Math.max(0, Number(tokenAmount) || 0) : 0,
             status: "approved", // Auto-approve as Admin is removed
             isPublic: isPublic,
             requestOrganiser: isOrganiser ? (requestOrganiser || false) : false,
@@ -41,7 +43,8 @@ router.post("/", verifyToken, async (req, res) => {
         const savedTrip = await newTrip.save();
         res.status(201).json(savedTrip);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error("[UPDATE_TRIP_ERROR]:", err);
+        res.status(500).json({ message: err.message, error: err.message });
     }
 });
 
@@ -51,7 +54,8 @@ router.get("/user-trips", verifyToken, async (req, res) => {
         const trips = await Trip.find({ userId: req.user.id }).sort({ createdAt: -1 });
         res.status(200).json(trips);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error("[UPDATE_TRIP_ERROR]:", err);
+        res.status(500).json({ message: err.message, error: err.message });
     }
 });
 
@@ -84,11 +88,42 @@ router.get("/", async (req, res) => {
 
         const trips = await Trip.find(filter)
             .populate('userId', 'username avatar role')
-            .sort({ createdAt: -1 });
+            .sort({ createdAt: -1 })
+            .lean();
 
-        res.status(200).json(trips);
+        const tripIds = trips.map(t => t._id);
+        const [approvedCounts, organiserRatings] = await Promise.all([
+            Booking.aggregate([
+                { $match: { tripId: { $in: tripIds }, status: "approved" } },
+                { $group: { _id: "$tripId", count: { $sum: 1 } } }
+            ]),
+            Review.aggregate([
+                { $match: { organiserId: { $in: organiserIds } } },
+                { $group: { _id: "$organiserId", avg: { $avg: "$rating" }, count: { $sum: 1 } } }
+            ])
+        ]);
+
+        const countMap = new Map(approvedCounts.map(item => [item._id.toString(), item.count]));
+        const ratingMap = new Map(
+            organiserRatings.map(item => [
+                item._id.toString(),
+                { avg: Number(item.avg.toFixed(1)), count: item.count }
+            ])
+        );
+
+        const enrichedTrips = trips.map(t => {
+            const ownerKey = (t.userId?._id || t.userId)?.toString();
+            return {
+                ...t,
+                approvedCount: countMap.get(t._id.toString()) || 0,
+                organiserRating: ratingMap.get(ownerKey) || { avg: 0, count: 0 }
+            };
+        });
+
+        res.status(200).json(enrichedTrips);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error("[UPDATE_TRIP_ERROR]:", err);
+        res.status(500).json({ message: err.message, error: err.message });
     }
 });
 
@@ -102,7 +137,7 @@ router.put("/:id", verifyToken, async (req, res) => {
             return res.status(400).json({ message: "Invalid trip ID format" });
         }
 
-        const { destination, budget, duration, capacity, price, status, terms, packageNotes, isBooked, isPublic, selectedHotel, startDate, endDate } = req.body;
+        const { destination, budget, duration, capacity, price, tokenAmount, status, terms, packageNotes, isBooked, isPublic, selectedHotel, startDate, endDate, itinerary, tripData } = req.body;
 
         const trip = await Trip.findById(id);
         if (!trip) return res.status(404).json({ message: "Trip not found" });
@@ -121,6 +156,7 @@ router.put("/:id", verifyToken, async (req, res) => {
         if (duration) trip.duration = Number(duration);
         if (capacity && isOrganiser) trip.capacity = Number(capacity);
         if (price !== undefined && isOrganiser) trip.price = Number(price);
+        if (tokenAmount !== undefined && isOrganiser) trip.tokenAmount = Math.max(0, Number(tokenAmount) || 0);
         if (status) trip.status = status;
         if (terms) trip.terms = terms;
         if (packageNotes) trip.packageNotes = packageNotes;
@@ -152,7 +188,8 @@ router.put("/:id", verifyToken, async (req, res) => {
         const updatedTrip = await trip.save();
         res.json(updatedTrip);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error("[UPDATE_TRIP_ERROR]:", err);
+        res.status(500).json({ message: err.message, error: err.message });
     }
 });
 
@@ -199,7 +236,12 @@ router.get("/:id", async (req, res) => {
             }
         }
 
-        res.status(200).json(trip);
+        const approvedCount = await Booking.countDocuments({
+            tripId: trip._id,
+            status: "approved"
+        });
+
+        res.status(200).json({ ...trip.toObject(), approvedCount });
     } catch (err) {
         console.error(`[GET_TRIP] Server Error for ID ${id}:`, err.message);
         res.status(500).json({ error: "Internal server error" });

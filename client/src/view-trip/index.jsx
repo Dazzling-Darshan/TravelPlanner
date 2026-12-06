@@ -8,6 +8,9 @@ import { useToast } from '../components/ui/toast';
 import { useAuth } from '../context/AuthContext';
 import PaymentModal from "../components/PaymentModal";
 import { calculateTokenAmount } from "../utils/tokenCalculator";
+import { getSpotInfo, getCountdownInfo } from "../utils/tripAvailability";
+import { getPaymentLedger } from "../utils/paymentLedger";
+import TripReviewsSection from "../components/TripReviewsSection";
 
 export default function ViewTrip() {
   const { id } = useParams();
@@ -18,7 +21,10 @@ export default function ViewTrip() {
 
   const { user } = useAuth();
   const [bookingStatus, setBookingStatus] = useState('none');
+  const [bookingData, setBookingData] = useState(null);
   const [showTripDetails, setShowTripDetails] = useState(false);
+  const [showInteractiveMap, setShowInteractiveMap] = useState(false);
+  const [mapQuery, setMapQuery] = useState('');
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [members, setMembers] = useState([]);
   const [tripOwnerId, setTripOwnerId] = useState(null);
@@ -50,6 +56,7 @@ export default function ViewTrip() {
             itinerary: normalizedItinerary,
             destination: data.destination,
             price: data.price || 0,
+            tokenAmount: data.tokenAmount || 0,
             terms: data.terms || "",
             packageNotes: data.packageNotes || ""
           });
@@ -117,8 +124,10 @@ export default function ViewTrip() {
         const currentUserId = user?.id?.toString();
         if (ownerId && currentUserId && ownerId === currentUserId) {
           setBookingStatus('approved');
+          setBookingData(null);
         } else {
           setBookingStatus(data.status || 'none');
+          setBookingData(data.status && data.status !== 'none' ? data : null);
         }
       }
     } catch (error) {
@@ -152,7 +161,7 @@ export default function ViewTrip() {
   const processJoinPayment = async () => {
     const tokenInfo = calculateTokenAmount(trip);
     try {
-      await api.post('/bookings/join', {
+      const res = await api.post('/bookings/join', {
         destination: trip.destination,
         tripId: id,
         tokenAmount: tokenInfo.amount,
@@ -161,6 +170,7 @@ export default function ViewTrip() {
           : `₹${tokenInfo.formattedAmount} (Token)`
       });
       setBookingStatus('pending');
+      setBookingData(res.data);
       fetchMembers();
       setShowPaymentModal(false);
       toast({
@@ -252,7 +262,13 @@ export default function ViewTrip() {
                   <Share2 className="w-4 h-4" />
                   <span>Share</span>
                 </button>
-                <button className="w-full sm:w-auto flex items-center justify-center gap-2 px-8 h-12 bg-white text-black rounded-lg font-inter font-bold hover:bg-gray-200 transition-colors">
+                <button
+                  onClick={() => {
+                    setMapQuery(trip.destination || trip.locationInfo?.displayName || '');
+                    setShowInteractiveMap(true);
+                  }}
+                  className="w-full sm:w-auto flex items-center justify-center gap-2 px-8 h-12 bg-white text-black rounded-lg font-inter font-bold hover:bg-gray-200 transition-colors cursor-pointer"
+                >
                   <Navigation className="w-4 h-4" />
                   <span>Interactive Map</span>
                 </button>
@@ -398,10 +414,43 @@ export default function ViewTrip() {
               {/* Trip Summary Card */}
               <div className="bg-[#0a0a0a] rounded-[20px] border border-white/10 p-6 sm:p-8">
                 <p className="text-[10px] font-inter font-bold uppercase tracking-[0.2em] text-gray-500 mb-6">Trip Summary</p>
-                <div className="flex items-baseline gap-2 mb-8">
+                <div className="flex items-baseline gap-2 mb-6">
                   <span className="text-[40px] font-urbanist font-bold text-white tracking-tight">₹{trip?.price || '15000'}</span>
                   <span className="text-gray-500 font-inter text-[12px]">{trip?.budget || 'Moderate'} Cost</span>
                 </div>
+
+                {trip.isPublic && (() => {
+                  const approvedMembersCount = trip.approvedCount !== undefined
+                    ? trip.approvedCount
+                    : members.filter(m => !m.isOwner).length;
+                  const spotInfo = getSpotInfo(trip, approvedMembersCount);
+                  const countdown = getCountdownInfo(trip.startDate, trip.endDate);
+                  return (
+                    <div className="mb-6 space-y-3 p-4 bg-white/[0.03] rounded-[12px] border border-white/10">
+                      <div className="flex items-center justify-between text-xs font-inter font-bold">
+                        <span className="text-gray-400">Seat Availability</span>
+                        <span className={spotInfo.isFull ? 'text-red-400' : spotInfo.isLow ? 'text-amber-400' : 'text-emerald-400'}>
+                          {spotInfo.isFull ? 'Trip Full' : `${spotInfo.spotsLeft} of ${spotInfo.capacity} spots left`}
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${spotInfo.isFull ? 'bg-red-500' : spotInfo.isLow ? 'bg-amber-400' : 'bg-emerald-500'}`}
+                          style={{ width: `${Math.max(spotInfo.percentFilled, spotInfo.taken > 0 ? 8 : 0)}%` }}
+                        />
+                      </div>
+                      {countdown && (
+                        <div className="flex items-center justify-between text-[11px] font-inter pt-2 border-t border-white/5">
+                          <span className="text-gray-500 flex items-center gap-1.5">
+                            <Clock className="w-3.5 h-3.5" />
+                            Schedule
+                          </span>
+                          <span className="text-white font-bold">{countdown.label}</span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div className="space-y-4">
                   <div className="flex items-start gap-4 p-4 bg-white/5 rounded-[12px] border border-white/5">
@@ -425,7 +474,8 @@ export default function ViewTrip() {
               {/* Booking Status Card */}
               <div className={`rounded-[20px] border p-6 sm:p-8 transition-colors ${bookingStatus === 'approved' ? 'bg-emerald-500/5 border-emerald-500/20' :
                 bookingStatus === 'pending' ? 'bg-amber-500/5 border-amber-500/20' :
-                  'bg-[#0a0a0a] border-white/10'}`}>
+                  (bookingStatus === 'rejected' || bookingStatus === 'revoked') ? 'bg-sky-500/5 border-sky-500/20' :
+                    'bg-[#0a0a0a] border-white/10'}`}>
 
                 <p className="text-[10px] font-inter font-bold uppercase tracking-[0.2em] text-gray-500 mb-6">Your Status</p>
 
@@ -452,6 +502,41 @@ export default function ViewTrip() {
                         <p className="text-[12px] font-inter text-gray-400">Explore the full itinerary and chat.</p>
                       </div>
                     </div>
+
+                    {bookingData && (() => {
+                      const ledger = getPaymentLedger(bookingData, trip);
+                      if (!ledger.tokenPaid && !ledger.isFixedPrice) return null;
+                      return (
+                        <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-2 text-xs font-inter">
+                          <div className="flex justify-between items-center">
+                            <span className="text-gray-400">Token Paid</span>
+                            <span className="text-emerald-400 font-bold">₹{ledger.tokenPaid.toLocaleString('en-IN')}</span>
+                          </div>
+                          {ledger.isFixedPrice ? (
+                            <>
+                              <div className="flex justify-between items-center text-[11px]">
+                                <span className="text-gray-500">Package Total</span>
+                                <span className="text-gray-300 font-medium">₹{ledger.totalPackage.toLocaleString('en-IN')}</span>
+                              </div>
+                              <div className="flex justify-between items-center pt-2 border-t border-white/5">
+                                <span className="text-gray-400">Remaining Balance</span>
+                                {ledger.isBalancePaid ? (
+                                  <span className="text-emerald-400 font-bold">Settled ✓</span>
+                                ) : (
+                                  <span className="text-amber-400 font-bold">₹{ledger.remainingBalance.toLocaleString('en-IN')} Due</span>
+                                )}
+                              </div>
+                            </>
+                          ) : (
+                            <div className="flex justify-between items-center pt-2 border-t border-white/5 text-[11px]">
+                              <span className="text-gray-500">Remaining Balance</span>
+                              <span className="text-gray-400 font-medium">Variable / On Trip</span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
                     <Link
                       to={`/chat?tripId=${id}`}
                       className="w-full h-12 flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-black rounded-lg font-inter font-bold transition-colors"
@@ -471,6 +556,53 @@ export default function ViewTrip() {
                         <p className="text-[12px] font-inter text-gray-400">Organiser is verifying your profile</p>
                       </div>
                     </div>
+
+                    {bookingData && (() => {
+                      const ledger = getPaymentLedger(bookingData, trip);
+                      if (!ledger.tokenPaid && !ledger.isFixedPrice) return null;
+                      return (
+                        <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-2 text-xs font-inter">
+                          <div className="flex justify-between items-center">
+                            <span className="text-gray-400">Token Paid</span>
+                            <span className="text-emerald-400 font-bold">₹{ledger.tokenPaid.toLocaleString('en-IN')}</span>
+                          </div>
+                          {ledger.isFixedPrice && (
+                            <>
+                              <div className="flex justify-between items-center text-[11px]">
+                                <span className="text-gray-500">Package Total</span>
+                                <span className="text-gray-300 font-medium">₹{ledger.totalPackage.toLocaleString('en-IN')}</span>
+                              </div>
+                              <div className="flex justify-between items-center pt-2 border-t border-white/5">
+                                <span className="text-gray-400">Remaining Balance</span>
+                                <span className="text-amber-400 font-bold">₹{ledger.remainingBalance.toLocaleString('en-IN')} Due</span>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                ) : (bookingStatus === 'rejected' || bookingStatus === 'revoked') ? (
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-4 mb-2">
+                      <div className="w-12 h-12 bg-sky-500/10 border border-sky-500/20 rounded-xl flex items-center justify-center shrink-0">
+                        <UserX className="w-6 h-6 text-sky-400" />
+                      </div>
+                      <div>
+                        <p className="text-[18px] font-urbanist font-bold text-white">
+                          {bookingStatus === 'revoked' ? 'Access Revoked' : 'Request Rejected'}
+                        </p>
+                        <p className="text-[12px] font-inter text-sky-300">
+                          Your token deposit has been marked as refunded.
+                        </p>
+                      </div>
+                    </div>
+                    <Link
+                      to="/my-trips"
+                      className="w-full h-11 flex items-center justify-center bg-white/5 hover:bg-white/10 border border-white/10 text-white rounded-lg text-[12px] font-inter font-bold transition-colors"
+                    >
+                      View in My Trips
+                    </Link>
                   </div>
                 ) : (
                   <div className="space-y-6">
@@ -487,6 +619,10 @@ export default function ViewTrip() {
                     {/* Token Breakdown Box */}
                     {(() => {
                       const tokenInfo = calculateTokenAmount(trip);
+                      const approvedMembersCount = trip.approvedCount !== undefined
+                        ? trip.approvedCount
+                        : members.filter(m => !m.isOwner).length;
+                      const spotInfo = getSpotInfo(trip, approvedMembersCount);
                       return (
                         <div className="space-y-4">
                           <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-2">
@@ -511,9 +647,14 @@ export default function ViewTrip() {
 
                           <button
                             onClick={handleJoinClick}
-                            className="w-full h-12 bg-white hover:bg-gray-200 text-black flex items-center justify-center rounded-lg font-inter font-bold transition-colors cursor-pointer active:scale-95 shadow-lg"
+                            disabled={spotInfo.isFull}
+                            className={`w-full h-12 flex items-center justify-center rounded-lg font-inter font-bold transition-colors shadow-lg ${
+                              spotInfo.isFull
+                                ? 'bg-white/5 border border-white/10 text-gray-500 cursor-not-allowed'
+                                : 'bg-white hover:bg-gray-200 text-black cursor-pointer active:scale-95'
+                            }`}
                           >
-                            Reserve Seat • Pay ₹{tokenInfo.formattedAmount}
+                            {spotInfo.isFull ? 'Trip Full • No Spots Left' : `Reserve Seat • Pay ₹${tokenInfo.formattedAmount}`}
                           </button>
                         </div>
                       );
@@ -577,6 +718,17 @@ export default function ViewTrip() {
 
             <ItinerarySection itinerary={trip.itinerary} tripHotelName={trip.hotels?.[0]?.hotelName} budget={trip.budget} />
           </section>
+
+          {/* Verified Reviews & Organiser Rating */}
+          {trip.isPublic && (
+            <section className="pt-8">
+              <TripReviewsSection
+                tripId={id}
+                isApprovedMember={bookingStatus === 'approved'}
+                isOwner={Boolean(user?.id && tripOwnerId && user.id.toString() === tripOwnerId.toString())}
+              />
+            </section>
+          )}
 
           {/* Summary & Final Actions */}
           <section className="bg-[#050505] border border-white/10 rounded-[24px] p-10 md:p-16 relative overflow-hidden text-center mt-12 bg-white/[0.01]">
@@ -720,6 +872,121 @@ export default function ViewTrip() {
                   >
                     Download PDF
                   </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Interactive Map Modal */}
+          {showInteractiveMap && (
+            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 bg-black/85 backdrop-blur-md">
+              <div
+                className="bg-[#0a0a0a] border border-white/10 w-full max-w-5xl max-h-[90vh] rounded-[24px] shadow-2xl overflow-hidden flex flex-col"
+                role="dialog"
+                aria-modal="true"
+              >
+                <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between bg-white/[0.02] shrink-0">
+                  <div>
+                    <h2 className="text-[20px] font-urbanist font-bold text-white flex items-center gap-2">
+                      <Navigation className="w-4 h-4 text-emerald-400" />
+                      Interactive Trip Map
+                    </h2>
+                    <p className="text-[12px] text-gray-400 font-inter truncate max-w-md">
+                      Showing: <span className="text-white font-semibold">{mapQuery || trip.destination}</span>
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery || trip.destination)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="h-9 px-4 bg-white/10 hover:bg-white text-white hover:text-black rounded-lg text-xs font-inter font-bold flex items-center gap-1.5 transition-colors"
+                    >
+                      Open in Google Maps
+                    </a>
+                    <button
+                      onClick={() => setShowInteractiveMap(false)}
+                      className="w-9 h-9 flex items-center justify-center bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-gray-400 hover:text-white transition-colors cursor-pointer"
+                    >
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 flex-1 overflow-hidden">
+                  {/* Locations Sidebar */}
+                  <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-white/10 p-4 overflow-y-auto max-h-56 lg:max-h-[70vh] space-y-4">
+                    <button
+                      onClick={() => setMapQuery(trip.destination || '')}
+                      className={`w-full text-left p-3 rounded-xl border text-xs font-inter font-bold transition-all cursor-pointer ${
+                        mapQuery === trip.destination
+                          ? 'bg-white text-black border-white'
+                          : 'bg-white/[0.03] text-white border-white/10 hover:border-white/30'
+                      }`}
+                    >
+                      📍 City Overview: {trip.destination?.split(',')[0]}
+                    </button>
+
+                    {trip.hotels?.length > 0 && (
+                      <div className="space-y-1.5">
+                        <p className="text-[10px] font-inter font-bold uppercase tracking-widest text-gray-500 px-1">Hotels</p>
+                        {trip.hotels.map((h, i) => {
+                          const q = `${h.hotelName}, ${trip.destination?.split(',')[0] || ''}`;
+                          return (
+                            <button
+                              key={i}
+                              onClick={() => setMapQuery(q)}
+                              className={`w-full text-left p-2.5 rounded-lg border text-xs font-inter transition-all cursor-pointer truncate ${
+                                mapQuery === q
+                                  ? 'bg-emerald-500 text-black border-emerald-500 font-bold'
+                                  : 'bg-black/40 text-gray-300 border-white/5 hover:border-white/20'
+                              }`}
+                            >
+                              🏨 {h.hotelName}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {Array.isArray(trip.itinerary) && trip.itinerary.map((dayPlan, dIdx) => (
+                      <div key={dIdx} className="space-y-1.5">
+                        <p className="text-[10px] font-inter font-bold uppercase tracking-widest text-gray-500 px-1">
+                          Day {dayPlan.day || dIdx + 1} Stops
+                        </p>
+                        {(dayPlan.places || []).map((place, pIdx) => {
+                          const q = `${place.placeName}, ${trip.destination?.split(',')[0] || ''}`;
+                          return (
+                            <button
+                              key={pIdx}
+                              onClick={() => setMapQuery(q)}
+                              className={`w-full text-left p-2.5 rounded-lg border text-xs font-inter transition-all cursor-pointer truncate ${
+                                mapQuery === q
+                                  ? 'bg-white text-black border-white font-bold'
+                                  : 'bg-black/40 text-gray-300 border-white/5 hover:border-white/20'
+                              }`}
+                            >
+                              📌 {place.placeName}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Map Frame */}
+                  <div className="lg:col-span-8 bg-black min-h-[340px] lg:min-h-[500px]">
+                    <iframe
+                      title="Interactive Trip Map"
+                      width="100%"
+                      height="100%"
+                      className="w-full h-full min-h-[340px] lg:min-h-[500px] border-0"
+                      loading="lazy"
+                      src={`https://maps.google.com/maps?q=${encodeURIComponent(mapQuery || trip.destination || 'World')}&t=&z=13&ie=UTF8&iwloc=&output=embed`}
+                    />
+                  </div>
                 </div>
               </div>
             </div>
