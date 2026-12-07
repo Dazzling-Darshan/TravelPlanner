@@ -18,6 +18,7 @@ import Explore from "./pages/Explore.jsx";
 import Login from "./pages/Login.jsx";
 import Register from "./pages/Register.jsx";
 import OrganiserDashboard from "./pages/OrganiserDashboard.jsx";
+import AdminDashboard from "./pages/AdminDashboard.jsx";
 import Profile from "./pages/Profile.jsx";
 import ForgotPassword from "./pages/ForgotPassword.jsx";
 
@@ -41,6 +42,7 @@ const router = createBrowserRouter([
       { path: "/register", element: <Register /> },
       { path: "/forgot-password", element: <ForgotPassword /> },
       { path: "/organiser", element: <OrganiserDashboard /> },
+      { path: "/admin", element: <AdminDashboard /> },
 
 
       { path: "/about", element: <About /> },

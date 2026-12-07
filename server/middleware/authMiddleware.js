@@ -26,3 +26,13 @@ export const verifyOrganiser = (req, res, next) => {
         }
     });
 };
+
+export const verifyAdmin = (req, res, next) => {
+    verifyToken(req, res, () => {
+        if (req.user && req.user.role === "admin") {
+            next();
+        } else {
+            res.status(403).json({ message: "Access Denied: Admin privileges required" });
+        }
+    });
+};
