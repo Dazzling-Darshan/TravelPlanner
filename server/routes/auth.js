@@ -181,7 +181,11 @@ router.post("/logout", (req, res) => {
         if (err) {
             return res.status(500).json({ message: "Could not log out" });
         }
-        res.clearCookie("connect.sid"); // Clear cookie on client
+        res.clearCookie("connect.sid", {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === "production",
+            sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+        }); // Clear cookie on client
         res.status(200).json({ message: "Logout successful" });
     });
 });
