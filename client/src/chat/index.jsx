@@ -3,7 +3,7 @@ import { io } from 'socket.io-client';
 import { Send, MessageCircle, Lock, Image as ImageIcon, X, Loader2, Smile, Activity, Shield, Zap, ArrowUpRight, Users } from 'lucide-react';
 import { AuthContext } from '../context/AuthContext';
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
-import api from '../service/api';
+import api, { BACKEND_URL } from '../service/api';
 import EmojiPicker, { Theme } from 'emoji-picker-react';
 
 function Chat() {
@@ -143,8 +143,7 @@ function Chat() {
             if (err.response?.status === 403) setAccessDenied(true);
         });
 
-        const socketUrl = import.meta.env.PROD ? window.location.origin : "http://localhost:5000";
-        const newSocket = io(socketUrl, { withCredentials: true });
+        const newSocket = io(BACKEND_URL, { withCredentials: true });
         newSocket.on("connect", () => newSocket.emit("join_chat", { tripId }));
         setSocket(newSocket);
         return () => newSocket.disconnect();

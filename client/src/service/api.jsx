@@ -1,8 +1,13 @@
 import axios from "axios";
 
 const isProd = import.meta.env.PROD;
+const configuredBackendUrl = import.meta.env.VITE_BACKEND_URL?.trim().replace(/\/+$/, "");
+
+export const BACKEND_URL =
+    configuredBackendUrl || (isProd ? window.location.origin : "http://localhost:5000");
+
 const api = axios.create({
-    baseURL: isProd ? "/api" : "http://localhost:5000/api",
+    baseURL: configuredBackendUrl ? `${configuredBackendUrl}/api` : isProd ? "/api" : "http://localhost:5000/api",
     withCredentials: true, // Enable cookies for session
 });
 

@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { LogOut, User, Home, Globe, Compass, MessageSquare, Info, Phone, LayoutDashboard, Menu, X, Sparkles } from 'lucide-react'
 import NotificationDropdown from "../NotificationDropdown";
-import api from '../../service/api'
+import api, { BACKEND_URL } from '../../service/api'
 import { io } from "socket.io-client";
 import { useToast } from '../ui/toast';
 
@@ -39,8 +39,7 @@ function Header() {
             });
 
         // Connect Socket
-        const socketUrl = import.meta.env.PROD ? window.location.origin : "http://localhost:5000";
-        const newSocket = io(socketUrl, {
+        const newSocket = io(BACKEND_URL, {
             withCredentials: true
         });
 

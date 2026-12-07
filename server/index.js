@@ -40,9 +40,17 @@ if (!process.env.SESSION_SECRET) {
     process.env.SESSION_SECRET = SESSION_SECRET;
 }
 
+const allowedOrigins = [
+    "http://localhost:5173",
+    "http://localhost:3000",
+    ...(process.env.CLIENT_URL
+        ? process.env.CLIENT_URL.split(",").map((u) => u.trim().replace(/\/+$/, "")).filter(Boolean)
+        : []),
+];
+
 const io = new Server(httpServer, {
     cors: {
-        origin: ["http://localhost:5173", "http://localhost:3000"], // Explicit origins for credentials
+        origin: allowedOrigins,
         credentials: true,
         methods: ["GET", "POST"]
     }
@@ -56,7 +64,7 @@ app.use(express.json({ limit: "5mb" }));
 
 // CORS Configuration for Sessions
 app.use(cors({
-    origin: ["http://localhost:5173", "http://localhost:3000"], // Match your frontend URL
+    origin: allowedOrigins,
     credentials: true
 }));
 
