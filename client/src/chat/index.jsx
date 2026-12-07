@@ -126,6 +126,11 @@ function Chat() {
             setChannelData(res.data);
             setAccessDenied(false);
 
+            if (!res.data.canGroupChat) {
+                setActiveTargetId(res.data.organiser?._id || 'group');
+                return;
+            }
+
             if (dmParam) {
                 const isAllowedTarget =
                     (!res.data.isOrganiser && res.data.organiser?._id === dmParam) ||
@@ -149,6 +154,7 @@ function Chat() {
     // Fetch messages for the currently selected channel (Group or Private DM)
     useEffect(() => {
         if (!user || !tripId) return;
+        if (channelData.canGroupChat === false && activeTargetId === 'group') return;
 
         const endpoint = activeTargetId === 'group'
             ? `/messages/${tripId}`
@@ -172,7 +178,7 @@ function Chat() {
         }).catch(err => {
             if (err.response?.status === 403) setAccessDenied(true);
         });
-    }, [user, tripId, activeTargetId]);
+    }, [user, tripId, activeTargetId, channelData.canGroupChat]);
 
     useEffect(() => {
         if (!socket || !user) return;
@@ -358,31 +364,43 @@ function Chat() {
                     {/* Group Chat Channel */}
                     <div>
                         <p className="text-[9px] font-black text-gray-600 uppercase tracking-widest mb-2.5 px-2">Public Crew Channel</p>
-                        <button
-                            onClick={() => setActiveTargetId('group')}
-                            className={`w-full flex items-center justify-between p-3 rounded-sm border transition-all text-left ${
-                                activeTargetId === 'group'
-                                    ? 'bg-white text-black border-white'
-                                    : 'bg-white/[0.02] border-white/5 text-gray-300 hover:bg-white/[0.05] hover:border-white/15'
-                            }`}
-                        >
-                            <div className="flex items-center gap-3 min-w-0">
-                                <div className={`w-8 h-8 rounded-sm flex items-center justify-center shrink-0 ${activeTargetId === 'group' ? 'bg-black text-white' : 'bg-white/10 text-white'}`}>
-                                    <Users className="w-4 h-4" />
+                        {channelData.canGroupChat !== false ? (
+                            <button
+                                onClick={() => setActiveTargetId('group')}
+                                className={`w-full flex items-center justify-between p-3 rounded-sm border transition-all text-left ${
+                                    activeTargetId === 'group'
+                                        ? 'bg-white text-black border-white'
+                                        : 'bg-white/[0.02] border-white/5 text-gray-300 hover:bg-white/[0.05] hover:border-white/15'
+                                }`}
+                            >
+                                <div className="flex items-center gap-3 min-w-0">
+                                    <div className={`w-8 h-8 rounded-sm flex items-center justify-center shrink-0 ${activeTargetId === 'group' ? 'bg-black text-white' : 'bg-white/10 text-white'}`}>
+                                        <Users className="w-4 h-4" />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <p className="text-[11px] font-black uppercase tracking-wider truncate">Crew Group Chat</p>
+                                        <p className={`text-[9px] font-medium truncate ${activeTargetId === 'group' ? 'text-black/70' : 'text-gray-500'}`}>
+                                            Approved members & organiser
+                                        </p>
+                                    </div>
+                                </div>
+                                {unreadCounts['group'] > 0 && activeTargetId !== 'group' && (
+                                    <span className="px-2 py-0.5 bg-emerald-500 text-black text-[9px] font-black rounded-full shrink-0">
+                                        {unreadCounts['group']}
+                                    </span>
+                                )}
+                            </button>
+                        ) : (
+                            <div className="w-full flex items-center gap-3 p-3 rounded-sm border border-white/5 bg-white/[0.01] opacity-50">
+                                <div className="w-8 h-8 rounded-sm flex items-center justify-center bg-white/5 text-gray-500 shrink-0">
+                                    <Lock className="w-4 h-4" />
                                 </div>
                                 <div className="min-w-0">
-                                    <p className="text-[11px] font-black uppercase tracking-wider truncate">Crew Group Chat</p>
-                                    <p className={`text-[9px] font-medium truncate ${activeTargetId === 'group' ? 'text-black/70' : 'text-gray-500'}`}>
-                                        Approved members & organiser
-                                    </p>
+                                    <p className="text-[11px] font-black uppercase tracking-wider text-gray-400 truncate">Crew Group Chat</p>
+                                    <p className="text-[9px] font-medium text-gray-600 truncate">Unlocks after organiser approval</p>
                                 </div>
                             </div>
-                            {unreadCounts['group'] > 0 && activeTargetId !== 'group' && (
-                                <span className="px-2 py-0.5 bg-emerald-500 text-black text-[9px] font-black rounded-full shrink-0">
-                                    {unreadCounts['group']}
-                                </span>
-                            )}
-                        </button>
+                        )}
                     </div>
 
                     {/* Private 1-on-1 DMs (Strictly Organiser <-> Traveler) */}
@@ -423,7 +441,13 @@ function Chat() {
                                                     <p className="text-[11px] font-black uppercase tracking-wider truncate">{contact.username}</p>
                                                     <p className={`text-[9px] font-medium flex items-center gap-1 truncate ${isActive ? 'text-black/70' : 'text-gray-500'}`}>
                                                         <Shield className="w-2.5 h-2.5 shrink-0" />
-                                                        {channelData.isOrganiser ? 'Private 1-on-1' : 'Trip Organiser'}
+                                                        {channelData.isOrganiser
+                                                            ? (contact.relation === 'pending'
+                                                                ? 'Pending Request'
+                                                                : contact.relation === 'inquiry'
+                                                                    ? 'Pre-Approval Q&A'
+                                                                    : 'Private 1-on-1')
+                                                            : (channelData.canGroupChat === false ? 'Pre-Approval Q&A' : 'Trip Organiser')}
                                                     </p>
                                                 </div>
                                             </div>
@@ -478,20 +502,22 @@ function Chat() {
 
                 {/* Mobile Channel Switcher */}
                 <div className="lg:hidden flex items-center gap-2 px-4 py-2.5 bg-[#0a0a0a] border-b border-white/5 overflow-x-auto shrink-0 relative z-10">
-                    <button
-                        onClick={() => setActiveTargetId('group')}
-                        className={`px-3 py-1.5 rounded-sm text-[9px] font-black uppercase tracking-widest whitespace-nowrap flex items-center gap-1.5 border transition-all ${
-                            activeTargetId === 'group'
-                                ? 'bg-white text-black border-white'
-                                : 'bg-white/5 text-gray-400 border-white/10'
-                        }`}
-                    >
-                        <Users className="w-3 h-3" />
-                        Group
-                        {unreadCounts['group'] > 0 && activeTargetId !== 'group' && (
-                            <span className="px-1.5 bg-emerald-500 text-black rounded-full text-[8px]">{unreadCounts['group']}</span>
-                        )}
-                    </button>
+                    {channelData.canGroupChat !== false && (
+                        <button
+                            onClick={() => setActiveTargetId('group')}
+                            className={`px-3 py-1.5 rounded-sm text-[9px] font-black uppercase tracking-widest whitespace-nowrap flex items-center gap-1.5 border transition-all ${
+                                activeTargetId === 'group'
+                                    ? 'bg-white text-black border-white'
+                                    : 'bg-white/5 text-gray-400 border-white/10'
+                            }`}
+                        >
+                            <Users className="w-3 h-3" />
+                            Group
+                            {unreadCounts['group'] > 0 && activeTargetId !== 'group' && (
+                                <span className="px-1.5 bg-emerald-500 text-black rounded-full text-[8px]">{unreadCounts['group']}</span>
+                            )}
+                        </button>
+                    )}
                     {dmContacts.map((contact) => {
                         const isActive = activeTargetId === contact._id;
                         const unread = unreadCounts[contact._id] || 0;

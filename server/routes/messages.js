@@ -8,13 +8,14 @@ const router = express.Router();
 
 const isValidObjectId = (id) => Boolean(id && typeof id === "string" && /^[0-9a-fA-F]{24}$/.test(id));
 
-// Helper to verify trip membership or ownership
-const verifyTripAccess = async (tripId, userId) => {
+// Helper to inspect trip permissions (Group vs Pre-Approval Inquiry DM)
+const getTripPermissions = async (tripId, userId) => {
     const trip = await Trip.findById(tripId).populate("userId", "username avatar role");
     if (!trip) return { error: { status: 404, message: "Trip not found" } };
 
     const ownerId = (trip.userId?._id || trip.userId).toString();
     const isCreator = ownerId === userId.toString();
+    const isPublicOrganiserTrip = Boolean(trip.isPublic && trip.userId?.role === "organiser");
 
     const isApprovedMember = await Booking.findOne({
         tripId,
@@ -22,11 +23,14 @@ const verifyTripAccess = async (tripId, userId) => {
         status: "approved"
     });
 
-    if (!isApprovedMember && !isCreator) {
+    const canGroupChat = Boolean(isApprovedMember || isCreator);
+    const canInquiryDm = Boolean(canGroupChat || isPublicOrganiserTrip);
+
+    if (!canInquiryDm) {
         return { error: { status: 403, message: "You are not an approved member of this trip." } };
     }
 
-    return { trip, ownerId, isCreator };
+    return { trip, ownerId, isCreator, isPublicOrganiserTrip, canGroupChat };
 };
 
 // Get available chat channels for a trip (Group + allowed 1-on-1 DM contacts)
@@ -37,12 +41,12 @@ router.get("/:tripId/channels", verifyToken, async (req, res) => {
             return res.status(400).json({ message: "Invalid trip ID format" });
         }
 
-        const access = await verifyTripAccess(tripId, req.user.id);
+        const access = await getTripPermissions(tripId, req.user.id);
         if (access.error) {
             return res.status(access.error.status).json({ message: access.error.message });
         }
 
-        const { trip, ownerId, isCreator } = access;
+        const { trip, ownerId, isCreator, canGroupChat } = access;
         const organiser = {
             _id: ownerId,
             username: trip.userId?.username || "Organiser",
@@ -51,9 +55,14 @@ router.get("/:tripId/channels", verifyToken, async (req, res) => {
 
         let travelers = [];
         if (isCreator) {
-            // Organiser can see and DM all approved travelers on this trip
-            const bookings = await Booking.find({ tripId, status: "approved" })
-                .populate("userId", "username avatar");
+            // Include approved travelers, pending travelers, and any pre-approval inquiry DM senders
+            const [bookings, dmMessages] = await Promise.all([
+                Booking.find({ tripId, status: { $in: ["approved", "pending"] } })
+                    .populate("userId", "username avatar"),
+                Message.find({ tripId, recipientId: { $ne: null } })
+                    .populate("userId", "username avatar")
+                    .populate("recipientId", "username avatar")
+            ]);
 
             const uniqueMap = new Map();
             for (const b of bookings) {
@@ -63,10 +72,30 @@ router.get("/:tripId/channels", verifyToken, async (req, res) => {
                     uniqueMap.set(uid, {
                         _id: uid,
                         username: u?.username || b.userName || "Traveler",
-                        avatar: u?.avatar || ""
+                        avatar: u?.avatar || "",
+                        relation: b.status === "approved" ? "approved" : "pending"
                     });
                 }
             }
+
+            for (const msg of dmMessages) {
+                const sender = msg.userId;
+                const recip = msg.recipientId;
+                const senderId = (sender?._id || sender)?.toString();
+                const recipId = (recip?._id || recip)?.toString();
+                const other = senderId === ownerId ? recip : sender;
+                const otherId = senderId === ownerId ? recipId : senderId;
+
+                if (otherId && otherId !== ownerId && !uniqueMap.has(otherId)) {
+                    uniqueMap.set(otherId, {
+                        _id: otherId,
+                        username: other?.username || "Traveler",
+                        avatar: other?.avatar || "",
+                        relation: "inquiry"
+                    });
+                }
+            }
+
             travelers = Array.from(uniqueMap.values());
         }
 
@@ -76,6 +105,7 @@ router.get("/:tripId/channels", verifyToken, async (req, res) => {
                 destination: trip.destination
             },
             isOrganiser: isCreator,
+            canGroupChat,
             organiser,
             travelers
         });
@@ -94,12 +124,12 @@ router.get("/:tripId", verifyToken, async (req, res) => {
             return res.status(400).json({ message: "Invalid trip ID format" });
         }
 
-        const access = await verifyTripAccess(tripId, req.user.id);
+        const access = await getTripPermissions(tripId, req.user.id);
         if (access.error) {
             return res.status(access.error.status).json({ message: access.error.message });
         }
 
-        const { ownerId, isCreator } = access;
+        const { ownerId, isCreator, canGroupChat } = access;
 
         // Private 1-on-1 DM history
         if (recipientId) {
@@ -125,7 +155,11 @@ router.get("/:tripId", verifyToken, async (req, res) => {
             return res.json(dmMessages);
         }
 
-        // Group Chat history (exclude private DMs)
+        // Group Chat history strictly requires approved membership or trip ownership
+        if (!canGroupChat) {
+            return res.status(403).json({ message: "Crew Group Chat is restricted to approved members." });
+        }
+
         const groupMessages = await Message.find({
             tripId,
             $or: [{ recipientId: null }, { recipientId: { $exists: false } }]

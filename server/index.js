@@ -140,9 +140,14 @@ io.on("connection", (socket) => {
         }
 
         try {
-            // Check if user is creator of the trip OR has an approved booking
-            const trip = await Trip.findById(tripId);
-            const isCreator = trip && trip.userId.toString() === socket.user.id;
+            const trip = await Trip.findById(tripId).populate("userId", "role");
+            if (!trip) {
+                socket.emit("error", { message: "Trip not found" });
+                return;
+            }
+            const tripOwnerId = (trip.userId?._id || trip.userId).toString();
+            const isCreator = tripOwnerId === socket.user.id;
+            const isPublicOrganiserTrip = Boolean(trip.isPublic && trip.userId?.role === "organiser");
 
             const isApprovedMember = await Booking.findOne({
                 tripId,
@@ -150,21 +155,26 @@ io.on("connection", (socket) => {
                 status: "approved"
             });
 
-            if (!isApprovedMember && !isCreator) {
+            if (!isApprovedMember && !isCreator && !isPublicOrganiserTrip) {
                 console.log(`User ${socket.user.username} (ID: ${socket.user.id}) ATTEMPTED to join room: trip_${tripId} WITHOUT APPROVAL/OWNERSHIP`);
                 socket.emit("error", { message: "You are not an approved member of this trip." });
                 return;
             }
 
             const roomName = `trip_${tripId}`;
-            socket.join(roomName);
+            if (isApprovedMember || isCreator) {
+                socket.join(roomName);
+            }
             console.log(`User connected: ${socket.user.username} (ID: ${socket.user.id}, Role: ${socket.user.role})`);
 
-            // Join personal room for private notifications
+            // Join personal room for private notifications & inquiry DMs
             socket.join(`user_${socket.user.id}`);
 
             // Confirm join to client
-            socket.emit("joined_room", { room: roomName });
+            socket.emit("joined_room", {
+                room: (isApprovedMember || isCreator) ? roomName : null,
+                inquiryOnly: !isApprovedMember && !isCreator
+            });
         } catch (err) {
             console.error("Error joining chat room:", err);
             socket.emit("error", { message: "Internal server error while joining chat" });
@@ -182,14 +192,15 @@ io.on("connection", (socket) => {
         }
 
         try {
-            // Re-verify membership/ownership
-            const trip = await Trip.findById(tripId);
+            // Re-verify membership/ownership/public inquiry eligibility
+            const trip = await Trip.findById(tripId).populate("userId", "role");
             if (!trip) {
                 socket.emit("error", { message: "Trip not found" });
                 return;
             }
-            const tripOwnerId = trip.userId.toString();
+            const tripOwnerId = (trip.userId?._id || trip.userId).toString();
             const isCreator = tripOwnerId === socket.user.id;
+            const isPublicOrganiserTrip = Boolean(trip.isPublic && trip.userId?.role === "organiser");
 
             const isApprovedMember = await Booking.findOne({
                 tripId,
@@ -197,17 +208,23 @@ io.on("connection", (socket) => {
                 status: "approved"
             });
 
-            if (!isApprovedMember && !isCreator) {
-                console.error(`User ${socket.user.username} attempted to send message to trip_${tripId} WITHOUT APPROVAL`);
-                socket.emit("error", { message: "You are not an approved member of this trip." });
+            const isPrivateDm = Boolean(recipientId);
+
+            if (!isPrivateDm && !isApprovedMember && !isCreator) {
+                console.error(`User ${socket.user.username} attempted to send group message to trip_${tripId} WITHOUT APPROVAL`);
+                socket.emit("error", { message: "Crew Group Chat is restricted to approved members." });
                 return;
             }
 
             // Validate private 1-on-1 DM rules (Organiser <-> Traveler only)
-            const isPrivateDm = Boolean(recipientId);
             if (isPrivateDm) {
                 if (typeof recipientId !== "string" || !/^[0-9a-fA-F]{24}$/.test(recipientId)) {
                     socket.emit("error", { message: "Invalid recipient ID format" });
+                    return;
+                }
+
+                if (!isApprovedMember && !isCreator && !isPublicOrganiserTrip) {
+                    socket.emit("error", { message: "You cannot message on this private trip." });
                     return;
                 }
 
@@ -216,16 +233,9 @@ io.on("connection", (socket) => {
                     return;
                 }
 
-                if (isCreator) {
-                    const recipientMember = await Booking.findOne({
-                        tripId,
-                        userId: recipientId,
-                        status: "approved"
-                    });
-                    if (!recipientMember) {
-                        socket.emit("error", { message: "Recipient is not an approved member of this trip." });
-                        return;
-                    }
+                if (isCreator && recipientId === tripOwnerId) {
+                    socket.emit("error", { message: "Cannot send a DM to yourself." });
+                    return;
                 }
             }
 
