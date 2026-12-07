@@ -24,6 +24,8 @@ import messageRoutes from "./routes/messages.js";
 import organiserRoutes from "./routes/organiser.js";
 import contactRoutes from "./routes/contact.js";
 import reviewRoutes from "./routes/reviews.js";
+import adminRoutes from "./routes/admin.js";
+import bcrypt from "bcryptjs";
 import Message from "./models/Message.js";
 import Booking from "./models/Booking.js";
 import Trip from "./models/Trip.js";
@@ -107,6 +109,7 @@ app.use("/api/messages", messageRoutes);
 app.use("/api/organiser", organiserRoutes);
 app.use("/api/contact", contactRoutes);
 app.use("/api/reviews", reviewRoutes);
+app.use("/api/admin", adminRoutes);
 
 const PORT = process.env.PORT || 5000;
 
@@ -332,9 +335,9 @@ mongoose.connect(MONGO_URI)
         console.log("DB Name:", mongoose.connection.name);
         console.log("Ready State:", mongoose.connection.readyState);
 
-        // Privacy migration safeguard: ensure existing trips created by non-organisers are private
+        // Privacy migration safeguard: ensure existing trips created by travelers are private
         try {
-            const nonOrganisers = await User.find({ role: { $ne: "organiser" } }).select("_id");
+            const nonOrganisers = await User.find({ role: { $nin: ["organiser", "admin"] } }).select("_id");
             const nonOrganiserIds = nonOrganisers.map(u => u._id);
             const migrationResult = await Trip.updateMany(
                 { userId: { $in: nonOrganiserIds }, isPublic: { $ne: false } },
@@ -345,6 +348,35 @@ mongoose.connect(MONGO_URI)
             }
         } catch (migErr) {
             console.error("Privacy migration check error:", migErr);
+        }
+
+        // Seed default Admin account (idempotent)
+        try {
+            const adminEmail = (process.env.ADMIN_EMAIL || "admin@travelaround.com").toLowerCase().trim();
+            const adminUsername = (process.env.ADMIN_USERNAME || "admin").trim();
+            const adminPassword = process.env.ADMIN_PASSWORD || "Admin@1234";
+
+            const existingAdmin = await User.findOne({ email: adminEmail });
+            if (!existingAdmin) {
+                const salt = await bcrypt.genSalt(10);
+                const hashedPassword = await bcrypt.hash(adminPassword, salt);
+                await User.create({
+                    username: adminUsername,
+                    email: adminEmail,
+                    password: hashedPassword,
+                    role: "admin",
+                    isVerified: true,
+                    authProvider: "local",
+                });
+                console.log(`🛡️  Admin account seeded: ${adminEmail}`);
+            } else if (existingAdmin.role !== "admin" || !existingAdmin.isVerified) {
+                existingAdmin.role = "admin";
+                existingAdmin.isVerified = true;
+                await existingAdmin.save();
+                console.log(`🛡️  Admin account verified: ${adminEmail}`);
+            }
+        } catch (seedErr) {
+            console.error("Admin seeding error:", seedErr);
         }
     })
     .catch((err) => console.error("❌ MongoDB Connection Error:", err));

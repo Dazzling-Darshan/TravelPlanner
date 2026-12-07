@@ -80,7 +80,7 @@ function Header() {
     };
 
     return (
-        <header className="w-full h-full sticky top-0 z-50 bg-[#050505] border-b border-white/10 shadow-sm relative">
+        <header className="w-full sticky top-0 z-50 bg-[#050505] border-b border-white/10 shadow-sm">
             <div className="container mx-auto px-4 sm:px-6 lg:px-8">
                 <div className="flex items-center justify-between h-16">
 
@@ -167,6 +167,14 @@ function Header() {
                                 </Button>
                             </Link>
                         )}
+                        {user?.role === 'admin' && (
+                            <Link to="/admin">
+                                <Button size="sm" className="hidden md:flex items-center gap-2 text-[12px] bg-emerald-500 hover:bg-emerald-400 text-black rounded-full h-9 px-4 font-black uppercase tracking-wider transition-all">
+                                    <LayoutDashboard className="w-4 h-4" />
+                                    <span>Admin</span>
+                                </Button>
+                            </Link>
+                        )}
 
                         {/* Notification Bell */}
                         {user && (
@@ -189,6 +197,11 @@ function Header() {
                                         {user.role === 'organiser' && (
                                             <span className="text-[10px] text-orange-400 font-bold uppercase tracking-tight">
                                                 Organiser
+                                            </span>
+                                        )}
+                                        {user.role === 'admin' && (
+                                            <span className="text-[10px] text-emerald-400 font-bold uppercase tracking-tight">
+                                                Admin
                                             </span>
                                         )}
                                     </div>
@@ -318,6 +331,13 @@ function Header() {
                                                 <Link to="/organiser" onClick={() => setIsMenuOpen(false)} className="w-full">
                                                     <Button className="w-full h-11 text-[12px] font-bold bg-blue-600/20 text-blue-400 hover:bg-blue-600/30 border border-blue-600/20 rounded-lg">
                                                         Organiser Dashboard
+                                                    </Button>
+                                                </Link>
+                                            )}
+                                            {user.role === 'admin' && (
+                                                <Link to="/admin" onClick={() => setIsMenuOpen(false)} className="w-full">
+                                                    <Button className="w-full h-11 text-[12px] font-bold bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 border border-emerald-500/20 rounded-lg">
+                                                        Admin Console
                                                     </Button>
                                                 </Link>
                                             )}

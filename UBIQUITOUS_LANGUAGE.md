@@ -5,7 +5,8 @@ Shared domain vocabulary for **Travel Around**. Only product terms belong here (
 | Term | Definition | Aliases to avoid | Named in code at |
 |---|---|---|---|
 | **Traveler** | Standard authenticated person who creates private Trips, explores public Trips, requests to join groups, and leaves Reviews. | Customer, Client, Member, Node | `server/models/User.js:27-31`, `server/routes/trips.js:24` |
-| **Organiser** | Verified group leader who publishes public Trips with Capacity, package price, and terms, validates Bookings, and settles Remaining Balance. | Admin, Host, Vendor, Operator | `server/models/User.js:27-31`, `server/routes/organiser.js:10`, `server/routes/trips.js:22` |
+| **Organiser** | Verified group leader who publishes public Trips with Capacity, package price, and terms, validates Bookings, and settles Remaining Balance. | Host, Vendor, Operator | `server/models/User.js:27-31`, `server/routes/organiser.js:10`, `server/routes/trips.js:22` |
+| **Administrator** | Platform-level moderator (`role: "admin"`) who manages Users, Trips, Bookings, and Reviews across the platform via the Admin Console (`/admin`), seeded idempotently on startup. | Superuser, Root, Moderator | `server/models/User.js:27-31`, `server/middleware/authMiddleware.js:30-38`, `server/routes/admin.js:1-254`, `client/src/pages/AdminDashboard.jsx` |
 | **Trip** | Complete travel plan for a Destination containing an Itinerary, Accommodations, budget tier, optional dates, visibility (`isPublic`), Capacity, and pricing. | Operation, Listing, Package, Product, Tour | `server/models/Trip.js:3-72`, `server/routes/trips.js:27-44` |
 | **Itinerary** | Day-by-day schedule (`day`, `theme`, `area`, `totalTime`, `totalExpense`, `places`) inside a Trip. | Plan, Schedule, Route, Timeline | `server/models/Trip.js:13-16`, `client/src/service/AIModel.jsx:432-464`, `server/routes/trips.js:176-186` |
 | **Place** | Physical attraction or landmark within a day of an Itinerary with coordinates, visit window, duration, and estimated cost. | POI, Stop, Activity, Landmark | `client/src/service/AIModel.jsx:232-241`, `client/src/service/AIModel.jsx:449-462` |
@@ -18,7 +19,7 @@ Shared domain vocabulary for **Travel Around**. Only product terms belong here (
 | **Inquiry DM** | Private 1-on-1 message thread (`recipientId !== null`) strictly between a Traveler (including pre-approval on public Organiser Trips) and the Trip's Organiser. | Whisper, Support Ticket, Direct Chat | `server/models/Message.js:14-18`, `server/routes/messages.js:27`, `server/index.js:219-248` |
 | **Review** | 1–5 star rating and text comment (max 600 chars) submitted by an approved Traveler on a Trip, also aggregated into the Organiser's rating. | Feedback, Testimonial, Score | `server/models/Review.js:3-35`, `server/routes/reviews.js:57-122` |
 | **Notification** | Stored and live-pushed alert for `booking_request`, `booking_status`, `chat_message`, or `system` events. | Alert, Signal, Toast, Push | `server/models/Notification.js:3-31`, `server/routes/notifications.js:9-53` |
-| **Session** | Server-side authenticated identity (`req.session.user`) stored in MongoDB and tied to an `httpOnly` cookie (`connect.sid`). | Token, JWT, Auth Cookie | `server/index.js:77-94`, `server/middleware/authMiddleware.js:4-16` |
+| **Session** | Server-side authenticated identity (`req.session.user`) stored in MongoDB and tied to an `httpOnly` cookie (`connect.sid`), created via password login or Google Sign-In. | Token, JWT, Auth Cookie | `server/index.js:77-94`, `server/middleware/authMiddleware.js:4-16`, `server/routes/auth.js:194-295` |
 
 ---
 

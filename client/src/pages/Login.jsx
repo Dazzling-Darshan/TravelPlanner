@@ -19,7 +19,9 @@ const Login = () => {
     // Redirect if already logged in
     React.useEffect(() => {
         if (!loading && user) {
-            if (user.role === 'organiser') {
+            if (user.role === 'admin') {
+                navigate('/admin');
+            } else if (user.role === 'organiser') {
                 navigate('/organiser');
             } else {
                 navigate('/');
@@ -48,7 +50,7 @@ const Login = () => {
             const res = await api.post("/auth/login", validation.data);
             const userRole = res.data.user.role;
             dispatch({ type: "LOGIN_SUCCESS", payload: res.data.user });
-            navigate(userRole === 'organiser' ? '/organiser' : '/');
+            navigate(userRole === 'admin' ? '/admin' : userRole === 'organiser' ? '/organiser' : '/');
         } catch (err) {
             dispatch({ type: "LOGIN_FAILURE", payload: err.response?.data?.message || err.message });
         }

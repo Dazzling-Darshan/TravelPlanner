@@ -26,7 +26,9 @@ const Register = () => {
     // Redirect if already logged in
     useEffect(() => {
         if (!authLoading && user) {
-            if (user.role === 'organiser') {
+            if (user.role === 'admin') {
+                navigate('/admin');
+            } else if (user.role === 'organiser') {
                 navigate('/organiser');
             } else {
                 navigate('/');

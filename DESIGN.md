@@ -4,7 +4,7 @@ All domain terms in this document follow [UBIQUITOUS_LANGUAGE.md](./UBIQUITOUS_L
 
 ---
 
-## Five Rules the Product Enforces
+## Six Rules the Product Enforces
 
 1. **Traveler Trips stay private; only Organisers can publish public Trips.**
    When a **Traveler** creates or updates a **Trip**, the server forces `isPublic` to `false`, **Capacity** to `1`, and price/Token Deposit to `0`, and blocks anyone other than the creator (or an `approved` **Booking** member) from viewing that **Trip** (`server/routes/trips.js:21-41`, `server/routes/trips.js:166-170`, `server/routes/trips.js:213-237`).
@@ -21,13 +21,16 @@ All domain terms in this document follow [UBIQUITOUS_LANGUAGE.md](./UBIQUITOUS_L
 5. **Only an approved Traveler on a Trip can submit a Review, and Organisers cannot review their own Trip.**
    Posting a **Review** requires a 1–5 rating and non-empty comment (max 600 chars), rejects the **Trip**'s **Organiser** (`403`), rejects **Travelers** without an `approved` **Booking** (`403`), and restricts deletion to the **Review**'s author (`server/routes/reviews.js:64-91`, `server/routes/reviews.js:137-139`, `server/models/Review.js:19-33`).
 
+6. **Only an Administrator can govern platform-wide Users, Trips, Bookings, and Reviews, and cannot demote or delete themselves.**
+   Every `/api/admin/*` endpoint enforces `verifyAdmin` (`403` for non-admin **Sessions**), blocks self-demotion or self-deletion, and cascade-cleans related **Trips**, **Bookings**, **Messages**, **Reviews**, and **Notifications** on removal (`server/middleware/authMiddleware.js:30-38`, `server/routes/admin.js:14-142`, `server/routes/admin.js:197-218`).
+
 ---
 
 ## Three Design Decisions
 
-### 1. Centralised Session & Role Gatekeeping (`verifyToken` / `verifyOrganiser`)
-- **Principle Applied:** Single Responsibility Principle (SRP) & Boundary Separation (separating **Session** authentication and **Organiser** authorization from route business logic).
-- **Where It Lives:** `server/middleware/authMiddleware.js:4-28` and `server/routes/organiser.js:10`, `server/routes/organiser.js:22`, `server/routes/organiser.js:42`, `server/routes/organiser.js:112`.
+### 1. Centralised Session & Role Gatekeeping (`verifyToken` / `verifyOrganiser` / `verifyAdmin`)
+- **Principle Applied:** Single Responsibility Principle (SRP) & Boundary Separation (separating **Session** authentication and **Organiser** / **Administrator** authorization from route business logic).
+- **Where It Lives:** `server/middleware/authMiddleware.js:4-38`, `server/routes/organiser.js:10-112`, and `server/routes/admin.js:14`.
 - **What It Looked Like Before & Why We Changed It:** Earlier (before commit `c6ca77a`), `server/routes/trips.js` still imported `jsonwebtoken`, and `server/routes/organiser.js` routes only used `verifyToken` (`server/routes/organiser.js:10-42` prior to `c6ca77a`), meaning any logged-in **Traveler** could call **Organiser** endpoints unless checked manually inside each handler. We standardized on MongoDB-backed **Sessions** inside `verifyToken` and switched all `organiser.js` routes to `verifyOrganiser` so role enforcement lives in one reusable gate before any controller runs.
 
 ### 2. Extracting Pure Pricing, Balance, and Capacity Rules Out of React Components
@@ -57,4 +60,4 @@ All domain terms in this document follow [UBIQUITOUS_LANGUAGE.md](./UBIQUITOUS_L
   - **Google Gemini (`@google/generative-ai`):** Used inside the application (`client/src/service/AIModel.jsx:372-389`) to organize real-world **Places** into day-by-day **Itineraries**.
 - **One AI Suggestion We Rejected, and Why:**
   - **Rejected Suggestion:** Storing JWT auth tokens in browser `localStorage` and attaching `Authorization: Bearer ...` headers via Axios interceptors (still visible in the removed-JWT comments at `server/middleware/authMiddleware.js:1` and `client/src/service/api.jsx:14`).
-  - **Why We Rejected It:** `localStorage` tokens are readable by any XSS script on the page and require manual token synchronization for WebSockets. We instead enforced MongoDB-backed **Sessions** with `httpOnly` cookies (`server/index.js:77-98`, `client/src/context/AuthContext.jsx:6`) so credentials never touch client JavaScript and Socket.IO shares the exact same verified **Session**.
+  - **Why We Rejected It:** `localStorage` tokens are readable by any XSS script on the page and require manual token synchronization for WebSockets. We instead enforced MongoDB-backed **Sessions** with `httpOnly` cookies (`server/index.js:77-98`, `client/src/context/AuthContext.jsx:6`)—configured with `SameSite=None; Secure` and `CLIENT_URL` CORS allowlisting (`server/index.js:41-65`) for split Render deployments—so credentials never touch client JavaScript and Socket.IO shares the exact same verified **Session** (for both password and Google Sign-In).
