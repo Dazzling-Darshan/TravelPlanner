@@ -661,6 +661,23 @@ export default function ViewTrip() {
                     })()}
                   </div>
                 )}
+
+                {trip.isPublic && tripOwnerId && user?.id?.toString() !== tripOwnerId?.toString() && bookingStatus !== 'approved' && (
+                  <button
+                    onClick={() => {
+                      if (!user) {
+                        toast({ title: "Login Required", description: "Please sign in to message the organiser.", variant: "destructive" });
+                        navigate('/login');
+                        return;
+                      }
+                      navigate(`/chat?tripId=${id}&dm=${tripOwnerId}`);
+                    }}
+                    className="w-full h-11 mt-4 flex items-center justify-center gap-2 bg-white/5 hover:bg-white/10 border border-white/15 text-white rounded-lg text-[12px] font-inter font-bold transition-colors cursor-pointer"
+                  >
+                    <MessageCircle className="w-4 h-4 text-emerald-400" />
+                    Ask Organiser (Pre-Approval Q&A)
+                  </button>
+                )}
               </div>
 
             </div>
