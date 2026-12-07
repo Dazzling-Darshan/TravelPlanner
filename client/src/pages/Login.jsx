@@ -4,6 +4,7 @@ import api from "../service/api";
 import { useNavigate, Link } from "react-router-dom";
 import { Loader2, Mail, Lock, ArrowRight } from "lucide-react";
 import { loginSchema, validateWithSchema } from "../utils/authValidation";
+import OAuthButtons from "../components/OAuthButtons";
 
 const Login = () => {
     const [credentials, setCredentials] = useState({
@@ -191,6 +192,10 @@ const Login = () => {
                                 )}
                             </button>
                         </form>
+
+                        <div className="mt-3">
+                            <OAuthButtons mode="login" />
+                        </div>
                     </div>
 
                     <div className="mt-4 flex flex-col items-center gap-2">

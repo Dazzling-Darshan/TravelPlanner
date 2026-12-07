@@ -133,7 +133,12 @@ router.post("/login", async (req, res) => {
             return res.status(400).json({ message: "[AUTH] User not found. Please register first." });
         }
 
-        // Check password
+        // Check password (guard against OAuth-only accounts with no local password)
+        if (!user.password) {
+            return res.status(400).json({
+                message: "This account uses Google sign-in. Please continue with Google."
+            });
+        }
         const validPassword = await bcrypt.compare(password, user.password);
         if (!validPassword) return res.status(400).json({ message: "Invalid credentials" });
 
@@ -206,6 +211,135 @@ router.post("/forgot-password", async (req, res) => {
     } catch (err) {
         console.error("[AUTH_FORGOT_PASSWORD_ERROR]:", err);
         res.status(500).json({ message: "Internal server error" });
+    }
+});
+
+// Helper: Generate a clean unique username for OAuth signups
+async function generateUniqueUsername(rawName, email) {
+    const base = (rawName || email?.split("@")[0] || "traveler")
+        .replace(/[^a-zA-Z0-9_]/g, "_")
+        .replace(/_+/g, "_")
+        .replace(/^_|_$/g, "")
+        .slice(0, 22) || "traveler";
+
+    let candidate = base.length >= 3 ? base : `${base}_user`;
+    let exists = await User.findOne({ username: candidate });
+    let attempts = 0;
+    while (exists && attempts < 10) {
+        const suffix = Math.floor(100 + Math.random() * 900);
+        candidate = `${base.slice(0, 18)}_${suffix}`;
+        exists = await User.findOne({ username: candidate });
+        attempts++;
+    }
+    return candidate;
+}
+
+// Helper: Finalize Google OAuth login/registration & create session
+async function finalizeGoogleLogin({ req, res, googleId, email, name, avatar, role }) {
+    const normalizedEmail = email.toLowerCase().trim();
+
+    let user = await User.findOne({
+        $or: [{ googleId }, { email: normalizedEmail }]
+    });
+
+    if (!user) {
+        const username = await generateUniqueUsername(name, normalizedEmail);
+        user = new User({
+            username,
+            email: normalizedEmail,
+            authProvider: "google",
+            googleId,
+            avatar: avatar || "",
+            role: role === "organiser" ? "organiser" : "user",
+            isVerified: true
+        });
+        await user.save();
+    } else {
+        let updated = false;
+        if (!user.googleId) {
+            user.googleId = googleId;
+            updated = true;
+        }
+        if (!user.avatar && avatar) {
+            user.avatar = avatar;
+            updated = true;
+        }
+        if (updated) await user.save();
+    }
+
+    req.session.user = {
+        id: user._id,
+        role: user.role,
+        isVerified: user.isVerified
+    };
+
+    return res.status(200).json({
+        message: "Login successful",
+        user: {
+            id: user._id,
+            username: user.username,
+            email: user.email,
+            bio: user.bio || "",
+            phone: user.phone || "",
+            avatar: user.avatar || "",
+            role: user.role,
+            isVerified: user.isVerified
+        }
+    });
+}
+
+// GOOGLE OAUTH LOGIN / SIGNUP
+router.post("/google", async (req, res) => {
+    try {
+        const { credential, accessToken, role } = req.body || {};
+        if (!credential && !accessToken) {
+            return res.status(400).json({ message: "Google credential or access token is required." });
+        }
+
+        let profile;
+        if (credential) {
+            const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+            const data = await verifyRes.json();
+            if (!verifyRes.ok || !data.sub || !data.email) {
+                return res.status(401).json({ message: "Invalid Google ID token." });
+            }
+            if (process.env.GOOGLE_CLIENT_ID && data.aud !== process.env.GOOGLE_CLIENT_ID) {
+                return res.status(401).json({ message: "Google token audience mismatch." });
+            }
+            profile = {
+                id: data.sub,
+                email: data.email,
+                name: data.name,
+                avatar: data.picture || ""
+            };
+        } else {
+            const userInfoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+                headers: { Authorization: `Bearer ${accessToken}` }
+            });
+            const data = await userInfoRes.json();
+            if (!userInfoRes.ok || !data.sub || !data.email) {
+                return res.status(401).json({ message: "Invalid Google access token." });
+            }
+            profile = {
+                id: data.sub,
+                email: data.email,
+                name: data.name,
+                avatar: data.picture || ""
+            };
+        }
+
+        return await finalizeGoogleLogin({
+            req,
+            res,
+            googleId: profile.id,
+            email: profile.email,
+            name: profile.name,
+            avatar: profile.avatar,
+            role
+        });
+    } catch (err) {
+        console.error("[AUTH_GOOGLE_ERROR]:", err);
+        return res.status(500).json({ message: "Google authentication failed." });
     }
 });
 

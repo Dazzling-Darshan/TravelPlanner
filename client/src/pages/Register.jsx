@@ -4,6 +4,7 @@ import { useNavigate, Link, useSearchParams } from "react-router-dom";
 import { AuthContext } from "../context/AuthContext";
 import { Loader2, UserPlus, CheckCircle2, Mail, Lock, User, Briefcase, ArrowRight } from "lucide-react";
 import { registerSchema, validateWithSchema } from "../utils/authValidation";
+import OAuthButtons from "../components/OAuthButtons";
 
 const Register = () => {
     const { user, loading: authLoading } = useContext(AuthContext);
@@ -253,6 +254,8 @@ const Register = () => {
                                         </>
                                     )}
                                 </button>
+
+                                <OAuthButtons role={role} mode="register" />
                             </form>
                         )}
                     </div>
