@@ -58,3 +58,4 @@ coverage/
 
 PROJECT_USER_GUIDE.md
 client/.vite/
+server/seed-users.js

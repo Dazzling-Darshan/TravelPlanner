@@ -36,19 +36,31 @@ const ViewDetails = () => {
   const [tripData, setTripData] = useState(null);
   const [members, setMembers] = useState([]);
 
-  const images = hotel ? (function () {
-    const name = isHotel ? hotel.hotelName : hotel.placeName;
-    const images = [];
-    if (hotel.imageUrl && hotel.imageUrl.startsWith('http')) {
-      images.push(hotel.imageUrl);
+  const images = hotel ? (() => {
+    const list = [];
+    if (hotel.imageUrl && (hotel.imageUrl.startsWith('http') || hotel.imageUrl.startsWith('/'))) {
+      list.push(hotel.imageUrl);
     }
-    if (name) {
-      images.push(`https://images.unsplash.com/photo-1566073771259-6a8506099945?w=1200`);
-      images.push(`https://images.unsplash.com/photo-1551882547-ff43c6382636?w=1200`);
-      images.push(`https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?w=1200`);
+    if (isHotel) {
+      list.push('/hotels/luxury.png');
+      list.push('/hotels/boutique.png');
+      list.push('/hotels/resort.png');
+      list.push('/hotels/modern.png');
+      list.push('https://images.unsplash.com/photo-1566073771259-6a8506099945?w=1200');
+    } else {
+      list.push('/attractions/temple.png');
+      list.push('https://images.unsplash.com/photo-1469474968028-56623f02e42e?w=1200');
+      list.push('https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?w=1200');
     }
-    return [...new Set(images.filter(url => url && url.startsWith('http')))].slice(0, 5);
+    return [...new Set(list.filter(Boolean))].slice(0, 5);
   })() : [];
+
+  const localFallbackImg = isHotel ? '/hotels/luxury.png' : '/attractions/temple.png';
+  const handleSlideImageError = (e) => {
+    const img = e.currentTarget;
+    img.onerror = null;
+    img.src = localFallbackImg;
+  };
 
   const name = isHotel ? hotel?.hotelName || 'Premium Residence' : hotel?.placeName || 'Iconic Landmark';
   const displayTitle = tripHotelName || name;
@@ -264,10 +276,11 @@ const ViewDetails = () => {
                   <SwiperSlide key={idx}>
                     <img
                       src={img}
-                      alt={name}
+                      alt={`${name} - Image ${idx + 1}`}
+                      onError={handleSlideImageError}
                       className="w-full h-full object-cover transition-transform duration-[10s] group-hover:scale-105"
                     />
-                    <div className="absolute inset-0 bg-linear-to-t from-[#050505] via-transparent to-transparent opacity-60"></div>
+                    <div className="absolute inset-0 bg-linear-to-t from-[#050505] via-transparent to-transparent opacity-60 pointer-events-none"></div>
                   </SwiperSlide>
                 ))}
               </Swiper>
