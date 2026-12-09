@@ -823,14 +823,22 @@ export default function ViewTrip() {
                         <MapPin className="w-5 h-5 text-gray-400" /> Accommodation Highlights
                       </h3>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {(user?.id === tripOwnerId ? trip.hotels : (trip.selectedHotel ? [trip.selectedHotel] : trip.hotels))?.map((hotel, idx) => (
+                        {(user?.id === tripOwnerId ? trip.hotels : (trip.selectedHotel ? [trip.selectedHotel] : trip.hotels))?.map((hotel, idx) => {
+                          const localFallbacks = ['/hotels/luxury.png', '/hotels/boutique.png', '/hotels/resort.png', '/hotels/modern.png'];
+                          const fallbackImg = localFallbacks[idx % localFallbacks.length];
+                          const rawImg = hotel?.imageUrl;
+                          const imgSrc = rawImg && !rawImg.includes('loremflickr.com') ? rawImg : fallbackImg;
+                          return (
                           <div key={idx} className={`bg-black/50 rounded-[16px] p-3 border transition-all flex gap-4 ${trip?.selectedHotel?.hotelName === hotel.hotelName ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-white/10'}`}>
                             <div className="w-20 h-20 shrink-0 rounded-[10px] overflow-hidden bg-white/5">
                               <img
-                                src={hotel?.imageUrl || '/placeholder.jpg'}
-                                alt={hotel?.hotelName}
+                                src={imgSrc}
+                                alt={hotel?.hotelName || 'Hotel'}
                                 className="w-full h-full object-cover opacity-80"
-                                onError={(e) => { e.target.src = '/placeholder.jpg'; }}
+                                onError={(e) => {
+                                  e.currentTarget.onerror = null;
+                                  e.currentTarget.src = fallbackImg;
+                                }}
                               />
                             </div>
                             <div className="flex-1 min-w-0 py-1">
@@ -846,7 +854,8 @@ export default function ViewTrip() {
                               </div>
                             </div>
                           </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
 
